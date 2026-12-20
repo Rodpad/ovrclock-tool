@@ -43,6 +43,7 @@
 // NULL, and HEN then ends the plugin at once, without putting the system's
 // clocks back (they return at the next sleep, dock change or game start).
 Result pluginServiceAcceptExit(PluginService* service, Handle* out_event) __attribute__((weak));
+u64 pluginRunningApplication(void) __attribute__((weak));
 
 u32 __nx_applet_type = AppletType_None;
 size_t __nx_heap_size = 0x200000;
@@ -113,6 +114,8 @@ static u64 g_program_id;                  // running game, 0 if none
 static u64 g_last_pid;
 static bool g_note_known;     // kaiHEN writes homebrew-launch.txt
 static u64 g_note_pid;        // the process it names: homebrew, started by an R launch
+static u64 g_note_program;
+static bool g_pm_ok;          // pm:dmnt is open. Its sessions are few: other programs can hold them all
 static u32 g_note_reads;      // reads left for the running title
 static u64 g_recent[MAX_RECENT];          // most recent first, 0-terminated
 
@@ -444,15 +447,19 @@ static void readHomebrewNote(void) {
     char* end;
     const u64 pid = strtoull(buf, &end, 16);  // not zero-padded
     if (end == buf || *end != ' ') return;
+    const u64 program = strtoull(end + 1, NULL, 16);
     const bool was = runningHomebrew();
     g_note_known = true;
     g_note_pid = pid;
+    g_note_program = program;
     if (runningHomebrew() && !was) appendLog("homebrew runs in %016lX (kaiHEN)\n", g_program_id);
 }
 
 static bool runningHomebrew(void) {
     if (!g_program_id) return false;
-    return g_note_known ? g_note_pid == g_last_pid : isHomebrew(g_program_id);
+    if (!g_note_known) return isHomebrew(g_program_id);
+    // Without pm:dmnt there is no process ID: kaiHEN's note then names the title while it runs.
+    return g_pm_ok ? g_note_pid == g_last_pid : g_note_pid && g_note_program == g_program_id;
 }
 
 static void noteRecent(u64 program_id) {
@@ -622,15 +629,21 @@ static void updateClock(int m) {
 }
 
 static void updateGame(void) {
-    u64 pid = 0;
-    if (R_FAILED(pmdmntGetApplicationProcessId(&pid))) pid = 0;
+    u64 pid = 0, program_id = 0;
+    if (g_pm_ok) {
+        if (R_FAILED(pmdmntGetApplicationProcessId(&pid))) pid = 0;
+        if (pid && R_FAILED(pmdmntGetProgramId(&program_id, pid))) program_id = 0;
+    } else if (pluginRunningApplication) {
+        // As HEN reports it every 0.5 s. The program ID stands in for the process ID.
+        pid = program_id = pluginRunningApplication();
+    } else {
+        return;
+    }
     if (pid == g_last_pid) {
         readHomebrewNote();
         return;
     }
     g_last_pid = pid;
-    u64 program_id = 0;
-    if (pid && R_FAILED(pmdmntGetProgramId(&program_id, pid))) program_id = 0;
     const u64 before = g_program_id;
     g_program_id = program_id;
     g_note_reads = 20;  // 10 s
@@ -978,7 +991,10 @@ int main(void) {
     Result ts_rc = tsInitialize();
     g_have_ts = R_SUCCEEDED(ts_rc);
     if (R_FAILED(clk_rc)) appendLog("clkrst FAILED 0x%08X: clocks stay with the system\n", clk_rc);
-    if (R_FAILED(pm_rc)) appendLog("pm:dmnt FAILED 0x%08X: cannot see games\n", pm_rc);
+    g_pm_ok = R_SUCCEEDED(pm_rc);
+    if (!g_pm_ok)
+        appendLog("pm:dmnt FAILED 0x%08X: %s\n", pm_rc,
+                  pluginRunningApplication ? "games come from HEN; trying again every 10 s" : "cannot see games");
     if (R_FAILED(ts_rc)) appendLog("ts FAILED 0x%08X: no temperatures\n", ts_rc);
     if (R_SUCCEEDED(clk_rc)) openClocks();
     updateSensors();
@@ -1007,7 +1023,13 @@ int main(void) {
         mutexLock(&g_lock);
         const bool sensors_read = tick % SENSOR_EVERY == 0;
         if (sensors_read) updateSensors();
-        if (R_SUCCEEDED(pm_rc)) updateGame();
+        if (!g_pm_ok && tick % 20 == 0 && R_SUCCEEDED(pmdmntInitialize())) {
+            g_pm_ok = true;
+            g_last_pid = ~0ULL;  // look again with process IDs
+            appendLog("pm:dmnt open\n");
+        }
+        if (tick % 4 == 0) g_note_reads++;  // kaiHEN's note, every 2 s
+        updateGame();
         for (int m = 0; m < OvrModule_Count; m++) updateClock(m);
         if (sensors_read) {
             static TempRecord record;
@@ -1036,7 +1058,7 @@ int main(void) {
     closeTsSensor(&g_soc_sensor);
     closeTsSensor(&g_pcb_sensor);
     if (g_have_ts) tsExit();
-    if (R_SUCCEEDED(pm_rc)) pmdmntExit();
+    if (g_pm_ok) pmdmntExit();
     if (R_SUCCEEDED(clk_rc)) clkrstExit();
     if (g_sd_open) fsFsClose(&g_sd);
     if (fs_init) fsExit();
