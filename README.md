@@ -8,6 +8,12 @@ Per-game CPU, GPU and memory clocks for Switch 2 under kaiHEN.
 - `app/` – `ovrclock.nro`. Companion homebrew that shows current clocks and lets you edit profiles.
 - `common/ovrclock_ipc.h` – IPC protocol between the two.
 
+The app shows live clocks and temperatures, and each game's handheld and docked clocks. Every
+button is listed at the bottom of its screen; touch works too. There is no temperature limit, so
+watch the chip reading: it turns amber at 70 °C and red at 80 °C.
+
+`app/tools/preview.sh` draws the app's screens to PNG files on a PC.
+
 ### Build
 
 ```sh

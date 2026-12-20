@@ -39,15 +39,15 @@ include $(DEVKITPRO)/libounce/switch2_rules
 #   of a homebrew executable (.nro). This is intended to be used for sysmodules.
 #   NACP building is skipped as well.
 #---------------------------------------------------------------------------------
-TARGET		:=	ovrclock
+TARGET		?=	ovrclock
 APP_TITLE	:=	ovrclock
 APP_AUTHOR	:=	ovrclock
-APP_VERSION	:=	0.1.0
-BUILD		:=	build
+APP_VERSION	:=	0.2.0
+BUILD		?=	build
 SOURCES		:=	source
 DATA		:=	data
-INCLUDES	:=	include ../common
-#ROMFS	:=	romfs
+INCLUDES	:=	include ../common third_party
+ROMFS		:=	romfs
 
 #---------------------------------------------------------------------------------
 # options for code generation
@@ -64,7 +64,7 @@ CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
-LIBS	:= -lnx -lz
+LIBS	:= -lnx -lz -lm
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing
