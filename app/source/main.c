@@ -95,6 +95,27 @@ static void listGames(void) {
 // Main loop
 //-----------------------------------------------------------------------------
 
+static Result openPlugin(void) {
+    Result rc = connectPlugin();
+    if (R_FAILED(rc)) return rc;
+    rc = readStatus();
+    if (R_SUCCEEDED(rc) && g_status.version != OVRCLOCK_PROTOCOL_VERSION)
+        rc = MAKERESULT(Module_Libnx, LibnxError_IncompatSysVer);
+    if (R_FAILED(rc)) {
+        serviceClose(&g_plugin);
+        return rc;
+    }
+    for (u32 m = 0; m < OvrModule_Count; m++)
+        serviceDispatchInOut(&g_plugin, OvrCmd_GetRange, m, g_range[m]);
+    if (g_game_count) beRefresh();
+    else {
+        gamesOpen();
+        listGames();
+    }
+    uiInit();
+    return rc;
+}
+
 static void readInput(PadState* pad, UiInput* in) {
     padUpdate(pad);
     *in = (UiInput){.down = padGetButtonsDown(pad), .held = padGetButtons(pad)};
@@ -119,24 +140,8 @@ int main(void) {
     drawLoadFont(FontRegular, "romfs:/regular.ttf");
     drawLoadFont(FontBold, "romfs:/bold.ttf");
 
-    Result rc = connectPlugin();
+    Result rc = openPlugin();
     bool connected = R_SUCCEEDED(rc);
-    if (connected) {
-        rc = readStatus();
-        if (R_SUCCEEDED(rc) && g_status.version != OVRCLOCK_PROTOCOL_VERSION)
-            rc = MAKERESULT(Module_Libnx, LibnxError_IncompatSysVer);
-        if (R_FAILED(rc)) {
-            serviceClose(&g_plugin);
-            connected = false;
-        }
-    }
-    if (connected) {
-        for (u32 m = 0; m < OvrModule_Count; m++)
-            serviceDispatchInOut(&g_plugin, OvrCmd_GetRange, m, g_range[m]);
-        gamesOpen();
-        listGames();
-        uiInit();
-    }
 
     int named = 1;  // games whose name and icon have been read; [0] is the default entry
     bool redraw = true;
@@ -153,10 +158,19 @@ int main(void) {
                 if (named == g_game_count) gamesClose();
             }
             if (armTicksToNs(armGetSystemTick() - last_refresh) >= STATUS_REFRESH_NS) {
-                readStatus();
+                rc = readStatus();
+                if (R_FAILED(rc)) {  // the plugin stopped: don't leave old readings on screen
+                    serviceClose(&g_plugin);
+                    connected = false;
+                }
                 last_refresh = armGetSystemTick();
                 redraw = true;
             }
+        }
+        else if (in.down & HidNpadButton_A) {
+            rc = openPlugin();
+            connected = R_SUCCEEDED(rc);
+            redraw = true;
         }
         if (!redraw) {
             svcSleepThread(16000000);
@@ -171,10 +185,8 @@ int main(void) {
         framebufferEnd(&fb);
     }
 
-    if (connected) {
-        gamesClose();
-        serviceClose(&g_plugin);
-    }
+    gamesClose();
+    if (connected) serviceClose(&g_plugin);
     romfsExit();
     framebufferClose(&fb);
     return 0;

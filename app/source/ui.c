@@ -443,10 +443,10 @@ void uiDrawError(Result rc) {
     drawClear(BG);
     drawText(48, 120, 28, FontBold, TEXT, "The overclock plugin isn't running");
     drawText(48, 172, 20, FontRegular, TEXT, "Check that ovrclock.nso is in /kaihen/plugins on the SD card,");
-    drawText(48, 202, 20, FontRegular, TEXT, "then restart the console.");
+    drawText(48, 202, 20, FontRegular, TEXT, "then restart the console. If kaiHEN is reloading, wait a moment and try again.");
     drawText(48, 252, 17, FontRegular, DIM, "/kaihen/plugin-status.txt says whether it started.");
     snprintf(text, sizeof(text), "Error 0x%08X", (unsigned)rc);
     drawText(48, 280, 17, FontRegular, DIM, text);
     drawRect(0, FOOT_Y, LAYOUT_W, 1, 0, LINE);
-    hint(48, "+", "Exit");
+    hint(hint(48, "A", "Try again"), "+", "Exit");
 }
