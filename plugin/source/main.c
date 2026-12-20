@@ -31,6 +31,7 @@
 // other names are looked up.
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <switch.h>
 #include <kaihen/plugin.h>
@@ -440,10 +441,9 @@ static void readHomebrewNote(void) {
     fsFileRead(&file, 0, buf, sizeof(buf) - 1, FsReadOption_None, &read);
     fsFileClose(&file);
     buf[read] = 0;
-    char* space = strchr(buf, ' ');
-    if (space) *space = 0;
-    u64 pid;
-    if (!parseHex64(trim(buf), &pid)) return;
+    char* end;
+    const u64 pid = strtoull(buf, &end, 16);  // not zero-padded
+    if (end == buf || *end != ' ') return;
     const bool was = runningHomebrew();
     g_note_known = true;
     g_note_pid = pid;
