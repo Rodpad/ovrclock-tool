@@ -24,7 +24,7 @@ void beRefresh(void) {}
 
 static void press(u64 key) {
     uiUpdate(&(UiInput){.down = key, .held = key});
-    for (int i = 0; i < 30; i++) uiUpdate(&(UiInput){0});
+    for (int i = 0; i < 60; i++) uiUpdate(&(UiInput){0});
 }
 static void touchAt(int x, int y) {
     uiUpdate(&(UiInput){.touching = true, .x = x, .y = y});
@@ -66,73 +66,77 @@ int main(int argc, char** argv) {
     memmove(&g_games[1], &g_games[0], g_game_count * sizeof(Game));
     g_games[0] = (Game){.id = OVRCLOCK_GLOBAL_PROFILE, .name = "Global"};
     g_game_count++;
+#define U HidNpadButton_AnyUp
+#define D HidNpadButton_AnyDown
+#define L HidNpadButton_AnyLeft
+#define R HidNpadButton_AnyRight
+#define A HidNpadButton_A
+#define times(n, key) for (int k = 0; k < (n); k++) press(key)
+    // Only directions, A and touch below; nothing else is needed.
     uiDraw(); shot(argv[1], "0-global-off");
-    press(HidNpadButton_A); press(HidNpadButton_AnyRight); press(HidNpadButton_A);
+    press(R);                                   // into the panel: Global's own switch
+    times(4, D);                                // docked CPU
+    press(A); press(R); press(A);               // pick it, one step, done: saved
     assert(g_saves == 1 && g_games[0].profile.hz[1][0] == 998400000 && !(g_status.flags & 8));
-    press(HidNpadButton_X);
+    times(4, U); press(A);                      // Global's switch
     assert(g_status.flags & 8);
     uiDraw(); shot(argv[1], "0-global-on");
-    press(HidNpadButton_AnyDown); press(HidNpadButton_AnyDown); press(HidNpadButton_AnyDown);
-    uiDraw(); shot(argv[1], "0-greyed");
-    press(HidNpadButton_A); press(HidNpadButton_AnyRight); press(HidNpadButton_A);
-    press(HidNpadButton_X); press(HidNpadButton_A); touchAt(600, 300); touchAt(1060, 270); press(HidNpadButton_A);
+    press(L); times(3, D);                      // back to the list, down to a game
+    press(R); press(A); press(R); press(A);
     assert(g_saves == 1 && find(2)->profile.hz[0][0] == 1305600000);  // greyed out: nothing changes
-    touchAt(200, 140);
-    press(HidNpadButton_X);
+    uiDraw(); shot(argv[1], "0-greyed");
+    times(3, U); press(R); press(A); press(L);  // Global off again
     assert(!(g_status.flags & 8));
     g_saves = 0;
-    press(HidNpadButton_AnyDown);
+    press(D);
     uiDraw(); shot(argv[1], "1-list");
 
-    press(HidNpadButton_AnyDown);
+    press(D);                                   // a game with no clocks of its own
     uiDraw(); shot(argv[1], "1b-game");
-    press(HidNpadButton_A);                     // docked: starts on docked CPU
-    press(HidNpadButton_AnyRight); press(HidNpadButton_AnyRight);
-    press(HidNpadButton_AnyDown); press(HidNpadButton_AnyRight);
-    assert(g_saves == 0 && !g_games[2].profile.found);
+    press(A); times(3, D);                      // docked CPU
+    press(A); press(R); press(R);
     uiDraw(); shot(argv[1], "2-edit");
-    press(HidNpadButton_A);
-    assert(g_saves == 1 && g_games[2].profile.hz[1][0] == 1100800000 && g_games[2].profile.hz[1][1] == 561000000);
+    assert(g_saves == 0);                       // not while it is picked
+    press(A);
+    press(D); press(A); press(R); press(A);
+    assert(g_saves == 2 && g_games[2].profile.hz[1][0] == 1100800000 && g_games[2].profile.hz[1][1] == 561000000);
     assert(g_games[2].profile.hz[0][0] == 0 && g_games[2].profile.hz[1][2] == 0);
 
-    press(HidNpadButton_A); press(HidNpadButton_AnyRight); press(HidNpadButton_B);
-    assert(g_saves == 1 && g_games[2].profile.hz[1][0] == 1100800000);  // B keeps the saved one
-    press(HidNpadButton_A); press(HidNpadButton_X); press(HidNpadButton_A);
-    assert(g_saves == 2 && g_games[2].profile.hz[0][0] == 1100800000);  // docked copied to handheld
+    press(A); press(R);                         // left alone after a change: saved by itself
+    for (int i = 0; i < 30; i++) uiUpdate(&(UiInput){0});
+    assert(g_saves == 2);                       // still picked: waits
+    press(U);                                   // Up lets go of it, and saves
+    assert(g_saves == 3 && g_games[2].profile.hz[1][1] == 714000000);
+    times(3, D); times(2, R); press(A);         // Copy docked to handheld
+    assert(g_games[2].profile.hz[0][0] == 1100800000 && g_games[2].profile.hz[0][1] == 714000000);
+    uiDraw(); shot(argv[1], "2b-copied");
+    times(2, L); press(A);                      // Default clocks: no profile needed
+    assert(!g_games[2].profile.found);
+    press(L);
+    assert(g_saves == 4);
 
-    press(HidNpadButton_AnyDown);
+    press(D); press(D);
+    g_games[4].homebrew = true;
+    press(U); press(D);                         // reload it as the title homebrew runs in
+    uiDraw(); shot(argv[1], "3a-homebrew-title");
+    press(R); press(A);                         // Give it separate clocks
+    assert(g_games[4].profile.found && g_games[4].profile.hz[0][0] == 0);
+    times(6, D); times(3, R); press(A);         // Use Homebrew/other
+    assert(!g_games[4].profile.found);
+    touchAt(516, 335);                 // the button again, by touch
+    assert(g_games[4].profile.found);
+    touchAt(1060, 262);                         // far right of handheld CPU: the top rate
+    assert(g_games[4].profile.hz[0][0] == 1702400000);
+
     g_status.soc_temp_dc = 834; g_status.target_hz[0] = 1702400000; g_status.target_hz[1] = 1389000000;
     g_status.current_hz[0] = 1702400000; g_status.current_hz[1] = 1389000000;
+    press(L); times(5, U);                      // up past Global to the Overclocking switch
     uiDraw(); shot(argv[1], "3-hot");
-    press(HidNpadButton_Y);
+    press(A);
     assert(!(g_status.flags & 1));
-    press(HidNpadButton_A); press(HidNpadButton_Minus);
-    assert(g_games[3].profile.found);           // minus is only for the title homebrew runs in
-    press(HidNpadButton_B);
-    g_games[3].homebrew = true;
-    press(HidNpadButton_A); press(HidNpadButton_Minus);
-    assert(!g_games[3].profile.found);          // back on the Homebrew/other clocks
-    uiDraw(); shot(argv[1], "3a-homebrew-title");
-
-    touchAt(600, 300);                          // the panel opens the editor
-    touchAt(1060, 270);                         // far right of handheld CPU: the top rate
-    press(HidNpadButton_A);
-    assert(g_games[3].profile.hz[0][0] == 1702400000 && g_saves == 3);
-    press(HidNpadButton_X);                     // default clocks: cancelled, then saved
-    press(HidNpadButton_B);
-    assert(g_games[3].profile.hz[0][0] == 1702400000);
-    press(HidNpadButton_X);
-    uiDraw(); shot(argv[1], "3b-default-clocks");
-    press(HidNpadButton_A);
-    assert(g_saves == 4 && g_games[3].profile.found && g_games[3].profile.hz[0][0] == 0);  // kept: default, not Homebrew/other
-    g_games[3].homebrew = false;
-    press(HidNpadButton_A); press(HidNpadButton_AnyRight); press(HidNpadButton_A);
-    assert(g_saves == 5);
-    press(HidNpadButton_X); press(HidNpadButton_A);
-    assert(g_saves == 5 && !g_games[3].profile.found);  // a game at default clocks needs no profile
-    uiDraw(); shot(argv[1], "3c-saved");
-    touchAt(200, 130);
-    press(HidNpadButton_AnyUp);                 // wraps to the last game
+    press(A); press(D);
+    assert(g_status.flags & 1);
+    times(20, D);
     uiDraw(); shot(argv[1], "4-end-of-list");
     uiDrawError(0xCAFE, false); shot(argv[1], "5-no-plugin");
     uiDrawError(0xCAFE, true); shot(argv[1], "6-old-plugin");

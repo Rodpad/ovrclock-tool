@@ -213,6 +213,7 @@ int main(void) {
         framebufferEnd(&fb);
     }
 
+    if (connected) uiFlush();
     gamesClose();
     if (connected) serviceClose(&g_plugin);
     romfsExit();

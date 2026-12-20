@@ -39,5 +39,6 @@ typedef struct {
 
 void uiInit(void);               // after g_games and g_range are filled in
 bool uiUpdate(const UiInput* in); // true: the screen changed
+void uiFlush(void);              // saves a change that is still waiting (before exit)
 void uiDraw(void);
 void uiDrawError(Result rc, bool old);  // the plugin can't be reached, or is another version
