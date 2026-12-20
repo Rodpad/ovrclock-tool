@@ -10,7 +10,7 @@
 #include <switch.h>
 
 #define OVRCLOCK_SERVICE_NAME "ovrclock"
-#define OVRCLOCK_PROTOCOL_VERSION 5
+#define OVRCLOCK_PROTOCOL_VERSION 6
 
 // A CPU voltage that could not be read.
 #define OVRCLOCK_VOLTAGE_UNKNOWN 0u
@@ -33,6 +33,10 @@ typedef enum {
 // profile of its own runs. Any other title without one keeps its own clocks.
 #define OVRCLOCK_DEFAULT_PROFILE 0ULL
 
+// Program ID of the global profile. While it is on (OvrCmd_SetGlobal) it
+// replaces every other profile, and applies with no title running too.
+#define OVRCLOCK_GLOBAL_PROFILE UINT64_MAX
+
 // A temperature that could not be read.
 #define OVRCLOCK_TEMP_UNKNOWN INT16_MIN
 
@@ -52,12 +56,14 @@ typedef enum {
                               // This title runs homebrew in its place.
     OvrCmd_GetHomebrew = 9,   // in: u32 index         out: u64 program_id
                               // NotFound past the end.
+    OvrCmd_SetGlobal = 10,    // in: u32 on            out: -   (saved to SD, applied now)
 } OvrCmd;
 
 enum {
     OvrStatusFlag_Enabled = BIT(0),
     OvrStatusFlag_Docked = BIT(1),      // valid when ModeKnown
     OvrStatusFlag_ModeKnown = BIT(2),
+    OvrStatusFlag_Global = BIT(3),      // the global profile is on
     OvrStatusFlag_VoltageKnown = BIT(4),  // cpu_voltage_uv holds a real reading
 };
 

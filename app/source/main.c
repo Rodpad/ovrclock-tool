@@ -58,6 +58,11 @@ Result beSetEnabled(bool enabled) {
     return serviceDispatchIn(&g_plugin, OvrCmd_SetEnabled, in);
 }
 
+Result beSetGlobal(bool on) {
+    u32 in = on;
+    return serviceDispatchIn(&g_plugin, OvrCmd_SetGlobal, in);
+}
+
 static void readProfile(Game* g) {
     OvrProfile p = {};
     if (R_SUCCEEDED(serviceDispatchInOut(&g_plugin, OvrCmd_GetProfile, g->id, p))) g->profile = p;
@@ -78,11 +83,13 @@ static void addGame(u64 id) {
     readProfile(g);
 }
 
-// Homebrew/other, then the plugin's games (recently played, then profiled), then the
+// Global, Homebrew/other, then the plugin's games (recently played, then profiled), then the
 // rest of the installed games.
 static void listGames(void) {
+    addGame(OVRCLOCK_GLOBAL_PROFILE);
+    strcpy(g_games[0].name, "Global");
     addGame(OVRCLOCK_DEFAULT_PROFILE);
-    strcpy(g_games[0].name, "Homebrew/other");
+    strcpy(g_games[1].name, "Homebrew/other");
     for (u32 i = 0; i < MAX_GAMES; i++) {
         u64 id = 0;
         if (R_FAILED(serviceDispatchInOut(&g_plugin, OvrCmd_GetGame, i, id))) break;
@@ -105,7 +112,7 @@ static void findHomebrew(void) {
     for (u32 i = 0;; i++) {
         u64 id = 0;
         if (R_FAILED(serviceDispatchInOut(&g_plugin, OvrCmd_GetHomebrew, i, id))) break;
-        for (int g = 1; g < g_game_count; g++)
+        for (int g = FIRST_GAME; g < g_game_count; g++)
             if (g_games[g].id == id) g_games[g].homebrew = true;
     }
 }
@@ -164,7 +171,7 @@ int main(void) {
     Result rc = openPlugin();
     bool connected = R_SUCCEEDED(rc);
 
-    int named = 1;  // games whose name and icon have been read; [0] is Homebrew/other
+    int named = FIRST_GAME;  // games whose name and icon have been read; the ones before aren't games
     bool redraw = true;
     u64 last_refresh = armGetSystemTick();
     while (appletMainLoop()) {

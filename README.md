@@ -12,11 +12,14 @@ The app shows live clocks and temperatures, and each game's handheld and docked 
 button is listed at the bottom of its screen; touch works too. There is no temperature limit, so
 watch the chip reading: it turns amber at 70 °C and red at 80 °C.
 
+"Global", when turned on, sets the clocks for everything, even with no game open, and the other
+profiles wait until it is off again.
+
 A game without clocks of its own is left alone. "Homebrew/other" is for homebrew, which runs in the
 place of the game it was opened with: opening the app once through that game tells the plugin which
 one it is. From then on that game uses the Homebrew/other clocks too, unless it has its own.
 
-While a title runs, the plugin adds a line to `sdmc:/ovrclock/temps.csv` every 10 seconds: chip and
+While a title runs or Global is on, the plugin adds a line to `sdmc:/ovrclock/temps.csv` every 10 seconds: chip and
 board temperature, the clocks, handheld or docked, and the title's ID.
 
 `app/tools/preview.sh` draws the app's screens to PNG files on a PC.

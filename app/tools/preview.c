@@ -19,6 +19,7 @@ static Game* find(u64 id) {
 Result beSetProfile(const OvrProfile* p) { find(p->program_id)->profile = *p; g_saves++; return 0; }
 Result beClearProfile(u64 id) { memset(&find(id)->profile, 0, sizeof(OvrProfile)); return 0; }
 Result beSetEnabled(bool on) { g_status.flags = on ? g_status.flags | 1 : g_status.flags & ~1; return 0; }
+Result beSetGlobal(bool on) { g_status.flags = on ? g_status.flags | 8 : g_status.flags & ~8; return 0; }
 void beRefresh(void) {}
 
 static void press(u64 key) {
@@ -61,6 +62,26 @@ int main(int argc, char** argv) {
     g_games[2].profile = (OvrProfile){.program_id = 2, .found = 1, .hz = {{1305600000, 816000000, 0}, {1702400000, 1389000000, 3750000000u}}};
     uiInit();
     g_games[0].profile = (OvrProfile){.found = 1, .hz = {{0, 0, 0}, {1702400000, 1389000000, 3750000000u}}};
+    // Everything below was written for a list that starts with Homebrew/other: put Global before it.
+    memmove(&g_games[1], &g_games[0], g_game_count * sizeof(Game));
+    g_games[0] = (Game){.id = OVRCLOCK_GLOBAL_PROFILE, .name = "Global"};
+    g_game_count++;
+    uiDraw(); shot(argv[1], "0-global-off");
+    press(HidNpadButton_A); press(HidNpadButton_AnyRight); press(HidNpadButton_A);
+    assert(g_saves == 1 && g_games[0].profile.hz[1][0] == 998400000 && !(g_status.flags & 8));
+    press(HidNpadButton_X);
+    assert(g_status.flags & 8);
+    uiDraw(); shot(argv[1], "0-global-on");
+    press(HidNpadButton_AnyDown); press(HidNpadButton_AnyDown); press(HidNpadButton_AnyDown);
+    uiDraw(); shot(argv[1], "0-greyed");
+    press(HidNpadButton_A); press(HidNpadButton_AnyRight); press(HidNpadButton_A);
+    press(HidNpadButton_X); press(HidNpadButton_A); touchAt(600, 300); touchAt(1060, 270); press(HidNpadButton_A);
+    assert(g_saves == 1 && find(2)->profile.hz[0][0] == 1305600000);  // greyed out: nothing changes
+    touchAt(200, 140);
+    press(HidNpadButton_X);
+    assert(!(g_status.flags & 8));
+    g_saves = 0;
+    press(HidNpadButton_AnyDown);
     uiDraw(); shot(argv[1], "1-list");
 
     press(HidNpadButton_AnyDown);
@@ -68,16 +89,16 @@ int main(int argc, char** argv) {
     press(HidNpadButton_A);                     // docked: starts on docked CPU
     press(HidNpadButton_AnyRight); press(HidNpadButton_AnyRight);
     press(HidNpadButton_AnyDown); press(HidNpadButton_AnyRight);
-    assert(g_saves == 0 && !g_games[1].profile.found);
+    assert(g_saves == 0 && !g_games[2].profile.found);
     uiDraw(); shot(argv[1], "2-edit");
     press(HidNpadButton_A);
-    assert(g_saves == 1 && g_games[1].profile.hz[1][0] == 1100800000 && g_games[1].profile.hz[1][1] == 561000000);
-    assert(g_games[1].profile.hz[0][0] == 0 && g_games[1].profile.hz[1][2] == 0);
+    assert(g_saves == 1 && g_games[2].profile.hz[1][0] == 1100800000 && g_games[2].profile.hz[1][1] == 561000000);
+    assert(g_games[2].profile.hz[0][0] == 0 && g_games[2].profile.hz[1][2] == 0);
 
     press(HidNpadButton_A); press(HidNpadButton_AnyRight); press(HidNpadButton_B);
-    assert(g_saves == 1 && g_games[1].profile.hz[1][0] == 1100800000);  // B keeps the saved one
+    assert(g_saves == 1 && g_games[2].profile.hz[1][0] == 1100800000);  // B keeps the saved one
     press(HidNpadButton_A); press(HidNpadButton_X); press(HidNpadButton_A);
-    assert(g_saves == 2 && g_games[1].profile.hz[0][0] == 1100800000);  // docked copied to handheld
+    assert(g_saves == 2 && g_games[2].profile.hz[0][0] == 1100800000);  // docked copied to handheld
 
     press(HidNpadButton_AnyDown);
     g_status.soc_temp_dc = 834; g_status.target_hz[0] = 1702400000; g_status.target_hz[1] = 1389000000;
@@ -86,29 +107,29 @@ int main(int argc, char** argv) {
     press(HidNpadButton_Y);
     assert(!(g_status.flags & 1));
     press(HidNpadButton_A); press(HidNpadButton_Minus);
-    assert(g_games[2].profile.found);           // minus is only for the title homebrew runs in
+    assert(g_games[3].profile.found);           // minus is only for the title homebrew runs in
     press(HidNpadButton_B);
-    g_games[2].homebrew = true;
+    g_games[3].homebrew = true;
     press(HidNpadButton_A); press(HidNpadButton_Minus);
-    assert(!g_games[2].profile.found);          // back on the Homebrew/other clocks
+    assert(!g_games[3].profile.found);          // back on the Homebrew/other clocks
     uiDraw(); shot(argv[1], "3a-homebrew-title");
 
     touchAt(600, 300);                          // the panel opens the editor
     touchAt(1060, 270);                         // far right of handheld CPU: the top rate
     press(HidNpadButton_A);
-    assert(g_games[2].profile.hz[0][0] == 1702400000 && g_saves == 3);
+    assert(g_games[3].profile.hz[0][0] == 1702400000 && g_saves == 3);
     press(HidNpadButton_X);                     // default clocks: cancelled, then saved
     press(HidNpadButton_B);
-    assert(g_games[2].profile.hz[0][0] == 1702400000);
+    assert(g_games[3].profile.hz[0][0] == 1702400000);
     press(HidNpadButton_X);
     uiDraw(); shot(argv[1], "3b-default-clocks");
     press(HidNpadButton_A);
-    assert(g_saves == 4 && g_games[2].profile.found && g_games[2].profile.hz[0][0] == 0);  // kept: default, not Homebrew/other
-    g_games[2].homebrew = false;
+    assert(g_saves == 4 && g_games[3].profile.found && g_games[3].profile.hz[0][0] == 0);  // kept: default, not Homebrew/other
+    g_games[3].homebrew = false;
     press(HidNpadButton_A); press(HidNpadButton_AnyRight); press(HidNpadButton_A);
     assert(g_saves == 5);
     press(HidNpadButton_X); press(HidNpadButton_A);
-    assert(g_saves == 5 && !g_games[2].profile.found);  // a game at default clocks needs no profile
+    assert(g_saves == 5 && !g_games[3].profile.found);  // a game at default clocks needs no profile
     uiDraw(); shot(argv[1], "3c-saved");
     touchAt(200, 130);
     press(HidNpadButton_AnyUp);                 // wraps to the last game

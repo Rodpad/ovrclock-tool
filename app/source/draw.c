@@ -209,7 +209,8 @@ float drawTextFit(float x, float y, float size, FontId font, uint32_t color, con
     return w / g_s;
 }
 
-void drawImage(float x, float y, float size, const uint32_t* pixels, int side) {
+void drawImage(float x, float y, float size, const uint32_t* pixels, int side, int keep, uint32_t back) {
+    const uint32_t under = pack(back);
     int x0 = lroundf(x * g_s), y0 = lroundf(y * g_s), n = lroundf(size * g_s);
     float step = (float)side / n;
     for (int j = 0; j < n; j++) {
@@ -228,6 +229,7 @@ void drawImage(float x, float y, float size, const uint32_t* pixels, int side) {
             mix(&top, pixels[v0 * side + u1], fu);
             mix(&low, pixels[v1 * side + u1], fu);
             mix(&top, low, fv);
+            if (keep < 255) mix(&top, under, 255 - keep);
             g_px[py * g_stride + px] = top;
         }
     }

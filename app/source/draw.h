@@ -27,4 +27,5 @@ float drawTextRight(float right, float y, float size, FontId font, uint32_t colo
 float drawTextFit(float x, float y, float size, FontId font, uint32_t color, const char* utf8, float max_w);
 float drawTextWidth(float size, FontId font, const char* utf8);
 // A square picture in canvas byte order, smoothly scaled.
-void drawImage(float x, float y, float size, const uint32_t* pixels, int side);
+// keep: 255 as it is, less to fade it towards back.
+void drawImage(float x, float y, float size, const uint32_t* pixels, int side, int keep, uint32_t back);

@@ -9,7 +9,8 @@
 // How it works: every 500 ms it checks which game runs (pm:dmnt) and picks
 // that game's profile, or for a title that runs homebrew the [default]
 // profile, in its handheld or docked half. A game without a profile is left
-// alone. For each clock with a rate it sets that rate through clkrst, and sets
+// alone. The [global] profile, when on, replaces all of these and holds even with
+// no title running. For each clock with a rate it sets that rate through clkrst, and sets
 // it again whenever the system changes it (a dock change, sleep, the game's
 // own performance setting). The rate the system last chose is remembered and
 // put back when no profile applies, when no game runs, and when the plugin
@@ -100,6 +101,7 @@ static const u32 g_default_hz[OvrMode_Count][OvrModule_Count] = {
 
 static Mutex g_lock;
 static bool g_enabled = true;
+static bool g_global;                     // the global profile is on
 static Profile g_profiles[MAX_PROFILES];  // [0..g_profile_count), default has program_id 0
 static size_t g_profile_count;
 // Titles that homebrew runs in, as the app found them, latest first. To the
@@ -255,6 +257,7 @@ static bool parseHex64(const char* s, u64* out) {
 static void loadConfig(void) {
     g_enabled = true;
     g_profile_count = 0;
+    g_global = false;
     memset(g_homebrew, 0, sizeof(g_homebrew));
     if (!g_sd_open) return;
 
@@ -294,6 +297,9 @@ static void loadConfig(void) {
             } else if (strcmp(name, "default") == 0) {
                 section = SecProfile;
                 profile = addProfile(OVRCLOCK_DEFAULT_PROFILE);
+            } else if (strcmp(name, "global") == 0) {
+                section = SecProfile;
+                profile = addProfile(OVRCLOCK_GLOBAL_PROFILE);
             } else if (strncmp(name, "game.", 5) == 0 && parseHex64(name + 5, &program_id) &&
                        program_id != 0) {
                 section = SecProfile;
@@ -310,6 +316,8 @@ static void loadConfig(void) {
             char* value = trim(eq + 1);
             if (section == SecMain && strcmp(key, "enabled") == 0) {
                 g_enabled = strcmp(value, "0") != 0 && strcmp(value, "false") != 0;
+            } else if (section == SecMain && strcmp(key, "global") == 0) {
+                g_global = strcmp(value, "1") == 0;
             } else if (section == SecMain && strcmp(key, "homebrew") == 0) {
                 u64 id;
                 if (parseHex64(value, &id)) addHomebrew(id);
@@ -362,7 +370,7 @@ static void saveConfig(void) {
     EMIT("; ovrclock settings. Rates are in MHz; 0 or a missing key leaves\n"
          "; that clock to the system. The companion app rewrites this file.\n"
          "; [default] is for homebrew, in the titles that a homebrew line names.\n\n");
-    EMIT("[ovrclock]\nenabled = %d\n", g_enabled ? 1 : 0);
+    EMIT("[ovrclock]\nenabled = %d\nglobal = %d\n", g_enabled ? 1 : 0, g_global ? 1 : 0);
     for (int i = MAX_HOMEBREW - 1; i >= 0; i--)  // loading puts the last one first
         if (g_homebrew[i]) EMIT("homebrew = %016lX\n", g_homebrew[i]);
     // The default profile first, then the games.
@@ -371,6 +379,7 @@ static void saveConfig(void) {
             const Profile* p = &g_profiles[i];
             if ((pass == 0) != (p->program_id == OVRCLOCK_DEFAULT_PROFILE)) continue;
             if (p->program_id == OVRCLOCK_DEFAULT_PROFILE) EMIT("\n[default]\n");
+            else if (p->program_id == OVRCLOCK_GLOBAL_PROFILE) EMIT("\n[global]\n");
             else EMIT("\n[game.%016lX]\n", p->program_id);
             for (int mode = 0; mode < OvrMode_Count; mode++) {
                 for (int m = 0; m < OvrModule_Count; m++) {
@@ -433,7 +442,7 @@ static u64 gameAt(u32 index) {
         if (n++ == index) return g_recent[i];
     for (size_t i = 0; i < g_profile_count; i++) {
         u64 id = g_profiles[i].program_id;
-        if (id == OVRCLOCK_DEFAULT_PROFILE) continue;
+        if (id == OVRCLOCK_DEFAULT_PROFILE || id == OVRCLOCK_GLOBAL_PROFILE) continue;
         bool seen = false;
         for (size_t j = 0; j < MAX_RECENT && g_recent[j]; j++) seen |= g_recent[j] == id;
         if (!seen && n++ == index) return id;
@@ -519,7 +528,9 @@ static void modeChanged(OvrMode from, OvrMode to) {
 static u32 wantedHz(int m) {
     if (!g_enabled) return 0;
     const Profile* p = NULL;
-    if (g_program_id) {
+    if (g_global) {
+        p = findProfile(OVRCLOCK_GLOBAL_PROFILE);
+    } else if (g_program_id) {
         p = findProfile(g_program_id);
         if (!p && isHomebrew(g_program_id)) p = findProfile(OVRCLOCK_DEFAULT_PROFILE);
     }
@@ -765,6 +776,7 @@ static Result handleCommand(u32 cmd, const void* in, size_t in_size, void* out,
                        .pcb_temp_dc = g_pcb_dc,
                        .cpu_voltage_uv = g_cpu_uv};
         if (g_enabled) s.flags |= OvrStatusFlag_Enabled;
+        if (g_global) s.flags |= OvrStatusFlag_Global;
         if (g_mode_known) s.flags |= OvrStatusFlag_ModeKnown;
         if (g_docked) s.flags |= OvrStatusFlag_Docked;
         if (g_voltage_known) s.flags |= OvrStatusFlag_VoltageKnown;
@@ -864,6 +876,16 @@ static Result handleCommand(u32 cmd, const void* in, size_t in_size, void* out,
         *out_size = 0;
         break;
     }
+    case OvrCmd_SetGlobal: {
+        u32 on;
+        if (in_size < sizeof(on)) { rc = BAD_INPUT; break; }
+        memcpy(&on, in, sizeof(on));
+        g_global = on != 0;
+        saveConfig();
+        appendLog("global profile %s by app\n", g_global ? "on" : "off");
+        *out_size = 0;
+        break;
+    }
     case OvrCmd_GetHomebrew: {
         u32 index;
         if (in_size < sizeof(index)) { rc = BAD_INPUT; break; }
@@ -950,7 +972,7 @@ int main(void) {
             for (int m = 0; m < OvrModule_Count; m++)
                 if (g_clocks[m].open) clkrstGetClockRate(&g_clocks[m].session, &hz[m]);
             recordTemps(&record, g_sd_open ? &g_sd : NULL, armTicksToNs(armGetSystemTick()) / 1000000000,
-                        g_soc_dc, g_pcb_dc, hz, g_mode_known ? g_mode_names[g_docked] : "unknown", g_program_id);
+                        g_soc_dc, g_pcb_dc, hz, g_mode_known ? g_mode_names[g_docked] : "unknown", g_program_id, g_enabled && g_global);
         }
         mutexUnlock(&g_lock);
     }

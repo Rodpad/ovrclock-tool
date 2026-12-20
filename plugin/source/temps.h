@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The temperature record: while a title runs, a line every 10 s in
+// The temperature record: while a title runs or the global profile is on, a line every 10 s in
 // sdmc:/ovrclock/temps.csv, about 20 KB an hour. A full file becomes
 // temps-old.csv, replacing the one before it. Included by main.c only.
 #pragma once
@@ -43,8 +43,8 @@ static void writeTemps(FsFileSystem* sd, const char* line, size_t len) {
 
 // Call after every sensor read. sd: NULL without an SD card.
 static void recordTemps(TempRecord* r, FsFileSystem* sd, u64 uptime_s, s16 chip, s16 board,
-                        const u32 hz[OvrModule_Count], const char* mode, u64 title) {
-    if (!title) {
+                        const u32 hz[OvrModule_Count], const char* mode, u64 title, bool always) {
+    if (!title && !always) {
         *r = (TempRecord){0};
         return;
     }

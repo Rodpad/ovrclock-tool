@@ -113,8 +113,28 @@ static void showSelected(void) {
     if (g_scroll_to > scrollMax()) g_scroll_to = scrollMax();
 }
 
-// A game that isn't set starts at default clocks. g_games[0] is "Homebrew/other".
+// A game that isn't set starts at default clocks.
+static bool globalOn(void) {
+    return g_status.flags & OvrStatusFlag_Global;
+}
+
+// While Global is on, the other profiles are greyed out and can't be changed.
+static bool greyed(int i) {
+    return i && globalOn();
+}
+
+static void toggleGlobal(void) {
+    const bool on = !globalOn();
+    report(beSetGlobal(on), on ? "Global is on. It now sets the clocks for everything."
+                               : "Global is off. Each game uses its own clocks again.");
+    beRefresh();
+}
+
 static void startEditing(void) {
+    if (greyed(g_sel)) {
+        say("Turn Global off to change this.");
+        return;
+    }
     g_edit = g_games[g_sel].profile;
     g_edit.program_id = g_games[g_sel].id;
     g_edit.found = 1;
@@ -127,6 +147,7 @@ static void startEditing(void) {
 // Every clock back to default, shown in the editor so that it can still be cancelled.
 static void editDefaults(void) {
     startEditing();
+    if (!g_editing) return;
     memset(g_edit.hz, 0, sizeof(g_edit.hz));
     g_changed = true;
 }
@@ -151,8 +172,8 @@ static void save(void) {
     Result rc = allDefault(&g_edit) && !g_games[g_sel].homebrew ? beClearProfile(g_edit.program_id)
                                                                 : beSetProfile(&g_edit);
     if (R_SUCCEEDED(rc)) g_editing = false;
-    report(rc, g_edit.program_id == g_status.program_id && g_status.program_id
-                   ? "Saved and in use now." : "Saved.");
+    const bool in_use = g_sel ? g_status.program_id && g_edit.program_id == g_status.program_id : globalOn();
+    report(rc, in_use ? "Saved and in use now." : g_sel ? "Saved." : "Saved. Press X to turn Global on.");
     beRefresh();
 }
 
@@ -269,7 +290,8 @@ bool uiUpdate(const UiInput* in) {
         if (keys & HidNpadButton_AnyUp) g_sel = (g_sel + g_game_count - 1) % g_game_count;
         else if (keys & HidNpadButton_AnyDown) g_sel = (g_sel + 1) % g_game_count;
         if (keys & (HidNpadButton_AnyUp | HidNpadButton_AnyDown)) showSelected();
-        if (keys & HidNpadButton_X) editDefaults();
+        if ((keys & HidNpadButton_X) && !g_sel) toggleGlobal();
+        else if (keys & HidNpadButton_X) editDefaults();
         else if (keys & (HidNpadButton_A | HidNpadButton_AnyRight)) startEditing();
     }
 
@@ -335,17 +357,17 @@ static void drawReadings(void) {
                       g_mode_names[(g_status.flags & OvrStatusFlag_Docked) ? OvrMode_Docked : OvrMode_Handheld]);
 }
 
-static void drawIcon(const Game* g, float x, float y, float size, bool light) {
+static void drawIcon(const Game* g, float x, float y, float size, bool light, bool grey) {
     if (g->icon) {
-        drawImage(x, y, size, g->icon, ICON_SIDE);
+        drawImage(x, y, size, g->icon, ICON_SIDE, grey ? 70 : 255, BG);
         return;
     }
     drawRect(x, y, size, size, 0, light ? 0xd0d0cd : 0x34373a);
-    if (g->id) return;
-    // The default entry: three bars, for the three clocks.
+    if (g >= &g_games[FIRST_GAME]) return;
+    // Not a game: three bars, for the three clocks.
     for (int i = 0; i < 3; i++)
         drawRect(x + size * .27f, y + size * (.3f + .17f * i), size * (.46f - .1f * i), size * .07f, 0,
-                 light ? INK : TEXT);
+                 light ? INK : grey ? OFF : TEXT);
 }
 
 static void drawList(void) {
@@ -354,17 +376,21 @@ static void drawList(void) {
         const float y = LIST_Y + i * ROW_H - g_scroll;
         if (y + ROW_H <= LIST_Y || y >= FOOT_Y) continue;
         const Game* g = &g_games[i];
-        const bool light = i == g_sel && !g_editing;
+        const bool grey = greyed(i), light = i == g_sel && !g_editing && !grey;
         if (i == g_sel) drawRect(0, y, LIST_W, ROW_H, 0, light ? TEXT : ROW);
-        drawIcon(g, 48, y + 10, 47, light);
-        drawTextFit(112, i ? y + 30 : y + 41, 20, FontRegular, light ? INK : TEXT, g->name, LIST_W - 112 - 20);
-        if (!i) continue;
+        drawIcon(g, 48, y + 10, 47, light, grey);
+        drawTextFit(112, i == 1 ? y + 41 : y + 30, 20, FontRegular, light ? INK : grey ? OFF : TEXT, g->name,
+                    LIST_W - 112 - 20);
+        if (!i)
+            drawText(112, y + 52, 15, globalOn() ? FontBold : FontRegular, light ? INK_DIM : globalOn() ? TEXT : DIM,
+                     globalOn() ? "On" : "Off");
+        if (i < FIRST_GAME) continue;
         const bool own = g->profile.found && !allDefault(&g->profile);
         const char* note = own ? "Own clocks" : g->homebrew && !g->profile.found ? "Homebrew/other clocks"
                                                                                 : "Game's default clocks";
-        float w = drawText(112, y + 52, 15, FontRegular, light ? INK_DIM : own ? TEXT : DIM, note);
+        float w = drawText(112, y + 52, 15, FontRegular, light ? INK_DIM : grey ? OFF : own ? TEXT : DIM, note);
         if (g->id && g->id == g_status.program_id)
-            drawText(112 + w + 16, y + 52, 15, FontBold, light ? INK : TEXT, "Running");
+            drawText(112 + w + 16, y + 52, 15, FontBold, light ? INK : grey ? OFF : TEXT, "Running");
     }
     drawUnclip();
     if (scrollMax() > 0) {
@@ -381,7 +407,7 @@ static void drawTrack(int row, u32 hz) {
     const uint32_t color = focus ? TEXT : g_editing ? DIM : OFF;
     char text[24], value[32];
     if (focus) drawRect(PANEL_X - 16, y - 21, PANEL_R - PANEL_X + 32, 42, 0, ROW);
-    drawText(PANEL_X, y + 7, 20, FontRegular, focus ? TEXT : DIM, g_clock_names[m]);
+    drawText(PANEL_X, y + 7, 20, FontRegular, focus ? TEXT : greyed(g_sel) ? OFF : DIM, g_clock_names[m]);
 
     const int last = g_steps[m].count - 1, step = stepOf(m, hz);
     const float gap = last ? (float)(TRACK_R - TRACK_X) / last : 0;
@@ -391,17 +417,21 @@ static void drawTrack(int row, u32 hz) {
     drawRect(TRACK_X + gap * step - 5, y - 11, 10, 22, 2, color);
 
     if (hz) snprintf(value, sizeof(value), "%s MHz", mhz(hz, text));
-    drawTextRight(PANEL_R, y + 7, 20, focus ? FontBold : FontRegular, hz || focus ? TEXT : DIM, hz ? value : "Default");
+    drawTextRight(PANEL_R, y + 7, 20, focus ? FontBold : FontRegular, greyed(g_sel) ? OFF : hz || focus ? TEXT : DIM, hz ? value : "Default");
 }
 
 static void drawPanel(void) {
     const Game* g = &g_games[g_sel];
     const OvrProfile* p = g_editing ? &g_edit : &g->profile;
-    const bool shared = g->homebrew && !g_editing && !g->profile.found;
-    drawTextFit(PANEL_X, 174, 28, FontBold, TEXT, g->name, PANEL_R - PANEL_X);
+    const bool grey = greyed(g_sel);
+    const bool shared = !grey && g->homebrew && !g_editing && !g->profile.found;
+    drawTextFit(PANEL_X, 174, 28, FontBold, grey ? OFF : TEXT, g->name, PANEL_R - PANEL_X);
     const char* note;
     if (g_editing) note = g_changed ? "Not saved yet. Press A to save." : "Left and Right change a clock";
-    else if (g_sel == 0) note = "Apps and games not listed here.";
+    else if (g_sel == 0) note = globalOn() ? "On. Sets the clocks for everything, even with no game open."
+                                           : "Off. Press X to use these clocks for everything.";
+    else if (grey) note = "Not used while Global is on";
+    else if (g_sel == 1) note = "Apps and games not listed here.";
     else note = shared ? "Homebrew opens through this game" : allDefault(p) ? "Game's default clocks" : "Own clocks";
     drawText(PANEL_X, 201, 17, FontRegular, DIM, note);
     if (g_message_frames) drawText(PANEL_X, 617, 18, FontBold, TEXT, g_message);
@@ -411,7 +441,7 @@ static void drawPanel(void) {
         return;
     }
     for (int mode = 0; mode < OvrMode_Count; mode++)
-        drawText(PANEL_X, rowY(mode * OvrModule_Count) - 32, 17, FontBold, TEXT, g_mode_names[mode]);
+        drawText(PANEL_X, rowY(mode * OvrModule_Count) - 32, 17, FontBold, grey ? OFF : TEXT, g_mode_names[mode]);
     for (int row = 0; row < EDIT_ROWS; row++) drawTrack(row, p->hz[row / OvrModule_Count][row % OvrModule_Count]);
     if (g_message_frames) return;
     drawText(PANEL_X, 606, 16, FontRegular, DIM, "Higher clocks make the console hotter and drain the battery faster.");
@@ -437,8 +467,9 @@ static void drawFooter(void) {
         if (g_games[g_sel].homebrew && g_games[g_sel].profile.found) x = hint(x, "\u2212", "Use Homebrew/other");
         x = hint(x, "Y", toggle);
     } else {
-        x = hint(x, "A", "Change clocks");
-        x = hint(x, "X", "Default clocks");
+        if (!greyed(g_sel)) x = hint(x, "A", "Change clocks");
+        if (!g_sel) x = hint(x, "X", globalOn() ? "Turn Global off" : "Turn Global on");
+        else if (!greyed(g_sel)) x = hint(x, "X", "Default clocks");
         x = hint(x, "Y", toggle);
         x = hint(x, "+", "Exit");
     }

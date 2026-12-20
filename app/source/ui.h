@@ -8,15 +8,16 @@
 
 #define MAX_INSTALLED 256
 #define MAX_GAMES (MAX_INSTALLED + 32)
+#define FIRST_GAME 2  // g_games[0] is the global profile, [1] is Homebrew/other
 #define NAME_SIZE 128
 #define ICON_SIDE 96
 
 typedef struct {
-    u64 id;             // OVRCLOCK_DEFAULT_PROFILE for the first entry
+    u64 id;             // see FIRST_GAME for the first two
     char name[NAME_SIZE];
     uint32_t* icon;     // ICON_SIDE squared, or NULL
     OvrProfile profile; // as saved; found = 0 when it has none of its own
-    bool homebrew;      // homebrew runs in this title, so without a profile it uses g_games[0]'s
+    bool homebrew;      // homebrew runs in this title, so without a profile it uses Homebrew/other's
 } Game;
 
 extern Game g_games[MAX_GAMES + 1];
@@ -27,6 +28,7 @@ extern OvrRange g_range[OvrModule_Count];
 Result beSetProfile(const OvrProfile* profile);
 Result beClearProfile(u64 program_id);
 Result beSetEnabled(bool enabled);
+Result beSetGlobal(bool on);
 void beRefresh(void);   // reads g_status and every game's profile again
 
 typedef struct {
