@@ -39,7 +39,7 @@ int main(int argc, char** argv) {
     assert(argc == 2);
     assert(drawLoadFont(FontRegular, "romfs/regular.ttf") && drawLoadFont(FontBold, "romfs/bold.ttf"));
     drawTarget(g_canvas, 1920, 1080, 1920);
-    static const char* names[] = {"Everything else", "Sample Racing World", "Sample Adventure: A Title Too Long For The List",
+    static const char* names[] = {"Homebrew/other", "Sample Racing World", "Sample Adventure: A Title Too Long For The List",
                                   "Pok\u00e9-style Accents", "Puzzle Sample", "0100ABCDEF012000", "Sample Seven",
                                   "Sample Eight", "Sample Nine", "Sample Ten", "Sample Eleven", "Sample Twelve"};
     static const uint32_t tints[] = {0, 0xff5a4fb8, 0xff3c8a5a, 0xff4a9fd0, 0xff8a5a3c, 0, 0xff6a6a9a, 0xff9a8a4a};
@@ -64,7 +64,7 @@ int main(int argc, char** argv) {
     uiDraw(); shot(argv[1], "1-list");
 
     press(HidNpadButton_AnyDown);
-    uiDraw(); shot(argv[1], "1b-not-set");
+    uiDraw(); shot(argv[1], "1b-game");
     press(HidNpadButton_A);                     // docked: starts on docked CPU
     press(HidNpadButton_AnyRight); press(HidNpadButton_AnyRight);
     press(HidNpadButton_AnyDown); press(HidNpadButton_AnyRight);
@@ -86,7 +86,12 @@ int main(int argc, char** argv) {
     press(HidNpadButton_Y);
     assert(!(g_status.flags & 1));
     press(HidNpadButton_A); press(HidNpadButton_Minus);
-    assert(!g_games[2].profile.found);
+    assert(g_games[2].profile.found);           // minus is only for the title homebrew runs in
+    press(HidNpadButton_B);
+    g_games[2].homebrew = true;
+    press(HidNpadButton_A); press(HidNpadButton_Minus);
+    assert(!g_games[2].profile.found);          // back on the Homebrew/other clocks
+    uiDraw(); shot(argv[1], "3a-homebrew-title");
 
     touchAt(600, 300);                          // the panel opens the editor
     touchAt(1060, 270);                         // far right of handheld CPU: the top rate
@@ -98,12 +103,18 @@ int main(int argc, char** argv) {
     press(HidNpadButton_X);
     uiDraw(); shot(argv[1], "3b-default-clocks");
     press(HidNpadButton_A);
-    assert(g_saves == 4 && g_games[2].profile.found && g_games[2].profile.hz[0][0] == 0);
+    assert(g_saves == 4 && g_games[2].profile.found && g_games[2].profile.hz[0][0] == 0);  // kept: default, not Homebrew/other
+    g_games[2].homebrew = false;
+    press(HidNpadButton_A); press(HidNpadButton_AnyRight); press(HidNpadButton_A);
+    assert(g_saves == 5);
+    press(HidNpadButton_X); press(HidNpadButton_A);
+    assert(g_saves == 5 && !g_games[2].profile.found);  // a game at default clocks needs no profile
     uiDraw(); shot(argv[1], "3c-saved");
     touchAt(200, 130);
     press(HidNpadButton_AnyUp);                 // wraps to the last game
     uiDraw(); shot(argv[1], "4-end-of-list");
-    uiDrawError(0xCAFE); shot(argv[1], "5-no-plugin");
+    uiDrawError(0xCAFE, false); shot(argv[1], "5-no-plugin");
+    uiDrawError(0xCAFE, true); shot(argv[1], "6-old-plugin");
     puts("ok");
     return 0;
 }

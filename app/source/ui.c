@@ -113,7 +113,7 @@ static void showSelected(void) {
     if (g_scroll_to > scrollMax()) g_scroll_to = scrollMax();
 }
 
-// A game that isn't set starts at default clocks. g_games[0] is "Everything else".
+// A game that isn't set starts at default clocks. g_games[0] is "Homebrew/other".
 static void startEditing(void) {
     g_edit = g_games[g_sel].profile;
     g_edit.program_id = g_games[g_sel].id;
@@ -140,8 +140,16 @@ static void setRate(int row, int step) {
     g_changed = true;
 }
 
+static bool allDefault(const OvrProfile* p) {
+    for (int i = 0; i < EDIT_ROWS; i++)
+        if (p->hz[i / OvrModule_Count][i % OvrModule_Count]) return false;
+    return true;
+}
+
+// Without a profile, a title runs at its own clocks, except one that homebrew runs in.
 static void save(void) {
-    Result rc = beSetProfile(&g_edit);
+    Result rc = allDefault(&g_edit) && !g_games[g_sel].homebrew ? beClearProfile(g_edit.program_id)
+                                                                : beSetProfile(&g_edit);
     if (R_SUCCEEDED(rc)) g_editing = false;
     report(rc, g_edit.program_id == g_status.program_id && g_status.program_id
                    ? "Saved and in use now." : "Saved.");
@@ -154,10 +162,10 @@ static void cancel(void) {
 }
 
 static void removeProfile(void) {
-    if (!g_sel || !g_games[g_sel].profile.found) return;
+    if (!g_games[g_sel].homebrew || !g_games[g_sel].profile.found) return;
     Result rc = beClearProfile(g_games[g_sel].id);
     if (R_SUCCEEDED(rc)) g_editing = false;
-    report(rc, "This game now uses the Everything else clocks.");
+    report(rc, "This game now uses the Homebrew/other clocks.");
     beRefresh();
 }
 
@@ -327,12 +335,6 @@ static void drawReadings(void) {
                       g_mode_names[(g_status.flags & OvrStatusFlag_Docked) ? OvrMode_Docked : OvrMode_Handheld]);
 }
 
-static bool allSystem(const OvrProfile* p) {
-    for (int i = 0; i < EDIT_ROWS; i++)
-        if (p->hz[i / OvrModule_Count][i % OvrModule_Count]) return false;
-    return true;
-}
-
 static void drawIcon(const Game* g, float x, float y, float size, bool light) {
     if (g->icon) {
         drawImage(x, y, size, g->icon, ICON_SIDE);
@@ -355,10 +357,12 @@ static void drawList(void) {
         const bool light = i == g_sel && !g_editing;
         if (i == g_sel) drawRect(0, y, LIST_W, ROW_H, 0, light ? TEXT : ROW);
         drawIcon(g, 48, y + 10, 47, light);
-        drawTextFit(112, y + 30, 20, FontRegular, light ? INK : TEXT, g->name, LIST_W - 112 - 20);
-        const char* note = !g->profile.found && i ? "Not set" : allSystem(&g->profile) ? "Default clocks" : "Own clocks";
-        if (i == 0) note = "All games and software not set here";
-        float w = drawText(112, y + 52, 15, FontRegular, light ? INK_DIM : g->profile.found && i ? TEXT : DIM, note);
+        drawTextFit(112, i ? y + 30 : y + 41, 20, FontRegular, light ? INK : TEXT, g->name, LIST_W - 112 - 20);
+        if (!i) continue;
+        const bool own = g->profile.found && !allDefault(&g->profile);
+        const char* note = own ? "Own clocks" : g->homebrew && !g->profile.found ? "Homebrew/other clocks"
+                                                                                : "Game's default clocks";
+        float w = drawText(112, y + 52, 15, FontRegular, light ? INK_DIM : own ? TEXT : DIM, note);
         if (g->id && g->id == g_status.program_id)
             drawText(112 + w + 16, y + 52, 15, FontBold, light ? INK : TEXT, "Running");
     }
@@ -393,17 +397,17 @@ static void drawTrack(int row, u32 hz) {
 static void drawPanel(void) {
     const Game* g = &g_games[g_sel];
     const OvrProfile* p = g_editing ? &g_edit : &g->profile;
-    const bool unset = g_sel && !g_editing && !g->profile.found;
+    const bool shared = g->homebrew && !g_editing && !g->profile.found;
     drawTextFit(PANEL_X, 174, 28, FontBold, TEXT, g->name, PANEL_R - PANEL_X);
     const char* note;
     if (g_editing) note = g_changed ? "Not saved yet. Press A to save." : "Left and Right change a clock";
-    else if (g_sel == 0) note = "All games and software not otherwise set in this app";
-    else note = unset ? "Not set, so it uses Everything else" : allSystem(p) ? "Always runs at default clocks" : "Has its own clocks";
+    else if (g_sel == 0) note = "Apps and games not listed here.";
+    else note = shared ? "Homebrew opens through this game" : allDefault(p) ? "Game's default clocks" : "Own clocks";
     drawText(PANEL_X, 201, 17, FontRegular, DIM, note);
     if (g_message_frames) drawText(PANEL_X, 617, 18, FontBold, TEXT, g_message);
-    if (unset) {
-        drawText(PANEL_X, 264, 20, FontRegular, TEXT, "Press A to give it its own clocks.");
-        drawText(PANEL_X, 296, 20, FontRegular, TEXT, "Press X to always run it at default clocks.");
+    if (shared) {
+        drawText(PANEL_X, 264, 20, FontRegular, TEXT, "It uses the Homebrew/other clocks, even when you play the game itself.");
+        drawText(PANEL_X, 296, 20, FontRegular, TEXT, "Press A to give it, and the homebrew in it, separate clocks.");
         return;
     }
     for (int mode = 0; mode < OvrMode_Count; mode++)
@@ -430,7 +434,7 @@ static void drawFooter(void) {
         x = hint(x, "A", "Save");
         x = hint(x, "B", "Cancel");
         x = hint(x, "X", g_row < OvrModule_Count ? "Copy to docked" : "Copy to handheld");
-        if (g_sel && g_games[g_sel].profile.found) x = hint(x, "\u2212", "Use Everything else");
+        if (g_games[g_sel].homebrew && g_games[g_sel].profile.found) x = hint(x, "\u2212", "Use Homebrew/other");
         x = hint(x, "Y", toggle);
     } else {
         x = hint(x, "A", "Change clocks");
@@ -449,13 +453,19 @@ void uiDraw(void) {
     drawFooter();
 }
 
-void uiDrawError(Result rc) {
+void uiDrawError(Result rc, bool old) {
     char text[64];
     drawClear(BG);
-    drawText(48, 120, 28, FontBold, TEXT, "The overclock plugin isn't running");
-    drawText(48, 172, 20, FontRegular, TEXT, "Check that ovrclock.nso is in /kaihen/plugins on the SD card,");
-    drawText(48, 202, 20, FontRegular, TEXT, "then restart the console. If kaiHEN is reloading, wait a moment and try again.");
-    drawText(48, 252, 17, FontRegular, DIM, "/kaihen/plugin-status.txt says whether it started.");
+    if (old) {
+        drawText(48, 120, 28, FontBold, TEXT, "The overclock plugin is a different version");
+        drawText(48, 172, 20, FontRegular, TEXT, "Open KaiHEN Updater and choose Reload kaiHEN, or restart the console.");
+        drawText(48, 202, 20, FontRegular, TEXT, "If you still see this, copy the ovrclock.nso that came with this app to /kaihen/plugins.");
+    } else {
+        drawText(48, 120, 28, FontBold, TEXT, "The overclock plugin isn't running");
+        drawText(48, 172, 20, FontRegular, TEXT, "Check that ovrclock.nso is in /kaihen/plugins on the SD card,");
+        drawText(48, 202, 20, FontRegular, TEXT, "then restart the console. If kaiHEN is reloading, wait a moment and try again.");
+        drawText(48, 252, 17, FontRegular, DIM, "/kaihen/plugin-status.txt says whether it started.");
+    }
     snprintf(text, sizeof(text), "Error 0x%08X", (unsigned)rc);
     drawText(48, 280, 17, FontRegular, DIM, text);
     drawRect(0, FOOT_Y, LAYOUT_W, 1, 0, LINE);

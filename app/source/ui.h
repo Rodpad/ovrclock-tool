@@ -16,6 +16,7 @@ typedef struct {
     char name[NAME_SIZE];
     uint32_t* icon;     // ICON_SIDE squared, or NULL
     OvrProfile profile; // as saved; found = 0 when it has none of its own
+    bool homebrew;      // homebrew runs in this title, so without a profile it uses g_games[0]'s
 } Game;
 
 extern Game g_games[MAX_GAMES + 1];
@@ -37,4 +38,4 @@ typedef struct {
 void uiInit(void);               // after g_games and g_range are filled in
 bool uiUpdate(const UiInput* in); // true: the screen changed
 void uiDraw(void);
-void uiDrawError(Result rc);     // the plugin can't be reached
+void uiDrawError(Result rc, bool old);  // the plugin can't be reached, or is another version

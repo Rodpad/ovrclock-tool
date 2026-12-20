@@ -10,7 +10,7 @@
 #include <switch.h>
 
 #define OVRCLOCK_SERVICE_NAME "ovrclock"
-#define OVRCLOCK_PROTOCOL_VERSION 4
+#define OVRCLOCK_PROTOCOL_VERSION 5
 
 // A CPU voltage that could not be read.
 #define OVRCLOCK_VOLTAGE_UNKNOWN 0u
@@ -28,7 +28,9 @@ typedef enum {
     OvrMode_Count
 } OvrMode;
 
-// Program ID of the profile that applies to every game without its own.
+// Program ID of the profile for homebrew and anything else that the app can't
+// list. It applies while a homebrew title (OvrCmd_AddHomebrew) without a
+// profile of its own runs. Any other title without one keeps its own clocks.
 #define OVRCLOCK_DEFAULT_PROFILE 0ULL
 
 // A temperature that could not be read.
@@ -45,6 +47,10 @@ typedef enum {
     OvrCmd_GetGame = 7,       // in: u32 index         out: u64 program_id
                               // Games to show in the app: recently played
                               // first, then others with a profile.
+                              // NotFound past the end.
+    OvrCmd_AddHomebrew = 8,   // in: u64 program_id    out: -   (saved to SD)
+                              // This title runs homebrew in its place.
+    OvrCmd_GetHomebrew = 9,   // in: u32 index         out: u64 program_id
                               // NotFound past the end.
 } OvrCmd;
 

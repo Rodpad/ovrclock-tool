@@ -78,11 +78,11 @@ static void addGame(u64 id) {
     readProfile(g);
 }
 
-// Everything else, then the plugin's games (recently played, then profiled), then the
+// Homebrew/other, then the plugin's games (recently played, then profiled), then the
 // rest of the installed games.
 static void listGames(void) {
     addGame(OVRCLOCK_DEFAULT_PROFILE);
-    strcpy(g_games[0].name, "Everything else");
+    strcpy(g_games[0].name, "Homebrew/other");
     for (u32 i = 0; i < MAX_GAMES; i++) {
         u64 id = 0;
         if (R_FAILED(serviceDispatchInOut(&g_plugin, OvrCmd_GetGame, i, id))) break;
@@ -95,12 +95,32 @@ static void listGames(void) {
 // Main loop
 //-----------------------------------------------------------------------------
 
+// Homebrew runs in the place of a game, and to the plugin it is that game. This app is homebrew,
+// so when the title that runs is this process, the plugin learns which one that is.
+static void findHomebrew(void) {
+    u64 own = 0;
+    if (g_status.program_id && R_SUCCEEDED(svcGetInfo(&own, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0)) &&
+        own == g_status.program_id)
+        serviceDispatchIn(&g_plugin, OvrCmd_AddHomebrew, own);
+    for (u32 i = 0;; i++) {
+        u64 id = 0;
+        if (R_FAILED(serviceDispatchInOut(&g_plugin, OvrCmd_GetHomebrew, i, id))) break;
+        for (int g = 1; g < g_game_count; g++)
+            if (g_games[g].id == id) g_games[g].homebrew = true;
+    }
+}
+
+static bool g_old_plugin;
+
 static Result openPlugin(void) {
+    g_old_plugin = false;
     Result rc = connectPlugin();
     if (R_FAILED(rc)) return rc;
     rc = readStatus();
-    if (R_SUCCEEDED(rc) && g_status.version != OVRCLOCK_PROTOCOL_VERSION)
+    if (R_SUCCEEDED(rc) && g_status.version != OVRCLOCK_PROTOCOL_VERSION) {
+        g_old_plugin = true;
         rc = MAKERESULT(Module_Libnx, LibnxError_IncompatSysVer);
+    }
     if (R_FAILED(rc)) {
         serviceClose(&g_plugin);
         return rc;
@@ -112,6 +132,7 @@ static Result openPlugin(void) {
         gamesOpen();
         listGames();
     }
+    findHomebrew();
     uiInit();
     return rc;
 }
@@ -143,7 +164,7 @@ int main(void) {
     Result rc = openPlugin();
     bool connected = R_SUCCEEDED(rc);
 
-    int named = 1;  // games whose name and icon have been read; [0] is Everything else
+    int named = 1;  // games whose name and icon have been read; [0] is Homebrew/other
     bool redraw = true;
     u64 last_refresh = armGetSystemTick();
     while (appletMainLoop()) {
@@ -181,7 +202,7 @@ int main(void) {
         u32* pixels = framebufferBegin(&fb, &stride);
         drawTarget(pixels, FB_W, FB_H, stride / sizeof(u32));
         if (connected) uiDraw();
-        else uiDrawError(rc);
+        else uiDrawError(rc, g_old_plugin);
         framebufferEnd(&fb);
     }
 

@@ -7,8 +7,9 @@
 // plugin's IPC service ("ovrclock", see common/ovrclock_ipc.h).
 //
 // How it works: every 500 ms it checks which game runs (pm:dmnt) and picks
-// that game's profile, or the [default] profile, in its handheld or docked
-// half. For each clock with a rate it sets that rate through clkrst, and sets
+// that game's profile, or for a title that runs homebrew the [default]
+// profile, in its handheld or docked half. A game without a profile is left
+// alone. For each clock with a rate it sets that rate through clkrst, and sets
 // it again whenever the system changes it (a dock change, sleep, the game's
 // own performance setting). The rate the system last chose is remembered and
 // put back when no profile applies, when no game runs, and when the plugin
@@ -57,6 +58,7 @@ void __appExit(void) {}
 #define LOG_MAX_SIZE (64 * 1024)
 #define CONFIG_MAX_SIZE (16 * 1024)
 #define MAX_PROFILES 128
+#define MAX_HOMEBREW 8
 #define POLL_NS 500000000LL
 #define SENSOR_EVERY 4                // polls between temperature/voltage reads (2 s)
 #define MODE_EVERY 3                  // sensor reads between docked checks (6 s)
@@ -100,6 +102,9 @@ static Mutex g_lock;
 static bool g_enabled = true;
 static Profile g_profiles[MAX_PROFILES];  // [0..g_profile_count), default has program_id 0
 static size_t g_profile_count;
+// Titles that homebrew runs in, as the app found them, latest first. To the
+// system, homebrew and the game it was opened with are the same title.
+static u64 g_homebrew[MAX_HOMEBREW];
 static u64 g_program_id;                  // running game, 0 if none
 static u64 g_last_pid;
 static u64 g_recent[MAX_RECENT];          // most recent first, 0-terminated
@@ -192,6 +197,18 @@ static void removeProfile(u64 program_id) {
     *p = g_profiles[--g_profile_count];
 }
 
+static bool isHomebrew(u64 program_id) {
+    for (int i = 0; i < MAX_HOMEBREW; i++)
+        if (program_id && g_homebrew[i] == program_id) return true;
+    return false;
+}
+
+static void addHomebrew(u64 program_id) {
+    if (!program_id || isHomebrew(program_id)) return;
+    memmove(&g_homebrew[1], &g_homebrew[0], sizeof(g_homebrew) - sizeof(g_homebrew[0]));
+    g_homebrew[0] = program_id;
+}
+
 static char* trim(char* s) {
     while (*s == ' ' || *s == '\t') s++;
     char* end = s + strlen(s);
@@ -238,6 +255,7 @@ static bool parseHex64(const char* s, u64* out) {
 static void loadConfig(void) {
     g_enabled = true;
     g_profile_count = 0;
+    memset(g_homebrew, 0, sizeof(g_homebrew));
     if (!g_sd_open) return;
 
     static char buf[CONFIG_MAX_SIZE + 1];
@@ -292,6 +310,9 @@ static void loadConfig(void) {
             char* value = trim(eq + 1);
             if (section == SecMain && strcmp(key, "enabled") == 0) {
                 g_enabled = strcmp(value, "0") != 0 && strcmp(value, "false") != 0;
+            } else if (section == SecMain && strcmp(key, "homebrew") == 0) {
+                u64 id;
+                if (parseHex64(value, &id)) addHomebrew(id);
             } else if (section == SecProfile && profile) {
                 // "cpu" sets both modes; "handheld_cpu" / "docked_cpu" one.
                 for (int m = 0; m < OvrModule_Count; m++) {
@@ -339,8 +360,11 @@ static void saveConfig(void) {
     } while (0)
 
     EMIT("; ovrclock settings. Rates are in MHz; 0 or a missing key leaves\n"
-         "; that clock to the system. The companion app rewrites this file.\n\n");
+         "; that clock to the system. The companion app rewrites this file.\n"
+         "; [default] is for homebrew, in the titles that a homebrew line names.\n\n");
     EMIT("[ovrclock]\nenabled = %d\n", g_enabled ? 1 : 0);
+    for (int i = MAX_HOMEBREW - 1; i >= 0; i--)  // loading puts the last one first
+        if (g_homebrew[i]) EMIT("homebrew = %016lX\n", g_homebrew[i]);
     // The default profile first, then the games.
     for (int pass = 0; pass < 2; pass++) {
         for (size_t i = 0; i < g_profile_count; i++) {
@@ -497,7 +521,7 @@ static u32 wantedHz(int m) {
     const Profile* p = NULL;
     if (g_program_id) {
         p = findProfile(g_program_id);
-        if (!p) p = findProfile(OVRCLOCK_DEFAULT_PROFILE);
+        if (!p && isHomebrew(g_program_id)) p = findProfile(OVRCLOCK_DEFAULT_PROFILE);
     }
     return p ? clampHz(&g_clocks[m], p->hz[currentMode()][m]) : 0;
 }
@@ -827,12 +851,37 @@ static Result handleCommand(u32 cmd, const void* in, size_t in_size, void* out,
         *out_size = sizeof(id);
         break;
     }
+    case OvrCmd_AddHomebrew: {
+        u64 program_id;
+        if (in_size < sizeof(program_id)) { rc = BAD_INPUT; break; }
+        memcpy(&program_id, in, sizeof(program_id));
+        if (!program_id) { rc = BAD_INPUT; break; }
+        if (!isHomebrew(program_id)) {
+            addHomebrew(program_id);
+            saveConfig();
+            appendLog("title %016lX runs homebrew\n", program_id);
+        }
+        *out_size = 0;
+        break;
+    }
+    case OvrCmd_GetHomebrew: {
+        u32 index;
+        if (in_size < sizeof(index)) { rc = BAD_INPUT; break; }
+        memcpy(&index, in, sizeof(index));
+        if (index >= MAX_HOMEBREW || !g_homebrew[index]) {
+            rc = MAKERESULT(Module_Libnx, LibnxError_NotFound);
+            break;
+        }
+        memcpy(out, &g_homebrew[index], sizeof(u64));
+        *out_size = sizeof(u64);
+        break;
+    }
     default:
         rc = MAKERESULT(Module_Libnx, LibnxError_NotFound);
         break;
     }
     // Apply a change now rather than at the next poll.
-    if (R_SUCCEEDED(rc) && cmd >= OvrCmd_SetProfile && cmd != OvrCmd_GetGame)
+    if (R_SUCCEEDED(rc) && cmd >= OvrCmd_SetProfile && cmd != OvrCmd_GetGame && cmd != OvrCmd_GetHomebrew)
         for (int m = 0; m < OvrModule_Count; m++) updateClock(m);
     mutexUnlock(&g_lock);
     return rc;
