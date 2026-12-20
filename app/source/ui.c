@@ -154,7 +154,7 @@ static void removeProfile(void) {
     Result rc = beClearProfile(g_games[g_sel].id);
     if (R_SUCCEEDED(rc)) g_editing = false;
     report(rc, g_sel ? "Removed. This game uses the default clocks again."
-                     : "Removed. Games without their own clocks run at system clocks.");
+                     : "Removed. All other games and software run at system clocks.");
     beRefresh();
 }
 
@@ -352,7 +352,7 @@ static void drawList(void) {
         if (i == g_sel) drawRect(0, y, LIST_W, ROW_H, 0, light ? TEXT : ROW);
         drawIcon(g, 48, y + 10, 47, light);
         drawTextFit(112, y + 30, 20, FontRegular, light ? INK : TEXT, g->name, LIST_W - 112 - 20);
-        const char* note = i == 0 ? "Games without their own clocks"
+        const char* note = i == 0 ? "All other games and software"
                            : !g->profile.found ? "Default" : allSystem(&g->profile) ? "System clocks" : "Own clocks";
         float w = drawText(112, y + 52, 15, FontRegular, light ? INK_DIM : g->profile.found && i ? TEXT : DIM, note);
         if (g->id && g->id == g_status.program_id)
@@ -392,7 +392,7 @@ static void drawPanel(void) {
     drawTextFit(PANEL_X, 174, 28, FontBold, TEXT, g->name, PANEL_R - PANEL_X);
     const char* note;
     if (g_editing) note = g_changed ? "Not saved yet" : "Left and Right change a clock";
-    else if (g_sel == 0) note = "Used by every game that has no clocks of its own";
+    else if (g_sel == 0) note = "All other games and software, listed or not";
     else note = g->profile.found ? "Has its own clocks" : "Uses the default clocks";
     drawText(PANEL_X, 201, 17, FontRegular, DIM, note);
     for (int mode = 0; mode < OvrMode_Count; mode++)
