@@ -12,6 +12,9 @@ The app shows live clocks and temperatures, and each game's handheld and docked 
 button is listed at the bottom of its screen; touch works too. There is no temperature limit, so
 watch the chip reading: it turns amber at 70 °C and red at 80 °C.
 
+While a title runs, the plugin adds a line to `sdmc:/ovrclock/temps.csv` every 10 seconds: chip and
+board temperature, the clocks, handheld or docked, and the title's ID.
+
 `app/tools/preview.sh` draws the app's screens to PNG files on a PC.
 
 ### Build

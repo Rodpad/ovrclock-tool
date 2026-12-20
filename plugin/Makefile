@@ -22,7 +22,7 @@ all: $(TARGET).nso
 $(BUILD):
 	mkdir -p $@
 
-$(BUILD)/main.o: source/main.c ../common/ovrclock_ipc.h | $(BUILD)
+$(BUILD)/main.o: source/main.c source/temps.h ../common/ovrclock_ipc.h | $(BUILD)
 	$(PREFIX)gcc $(CFLAGS) -c $< -o $@
 
 $(BUILD)/$(TARGET).elf: $(BUILD)/main.o

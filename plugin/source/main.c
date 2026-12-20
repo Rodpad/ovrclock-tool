@@ -14,6 +14,9 @@
 // put back when no profile applies, when no game runs, and when the plugin
 // stops.
 //
+// While a title runs, temps.h keeps a record of the temperatures and clocks in
+// sdmc:/ovrclock/temps.csv.
+//
 // Every 2 s it reads the SoC and board temperatures (ts) and the CPU
 // voltage (rgltr) over sessions it opens once and keeps. Every 6 s it checks
 // whether the console is docked (apm), opening apm only for that one read.
@@ -28,6 +31,7 @@
 #include <switch.h>
 #include <kaihen/plugin.h>
 #include "ovrclock_ipc.h"
+#include "temps.h"
 
 // Newer libkaihen lets a plugin clean up when HEN stops it; the devkit
 // 20261115b does not have it yet. Declared weak: with an older library it is
@@ -851,9 +855,18 @@ int main(void) {
             svcSleepThread(POLL_NS);
         }
         mutexLock(&g_lock);
-        if (tick % SENSOR_EVERY == 0) updateSensors();
+        const bool sensors_read = tick % SENSOR_EVERY == 0;
+        if (sensors_read) updateSensors();
         if (R_SUCCEEDED(pm_rc)) updateGame();
         for (int m = 0; m < OvrModule_Count; m++) updateClock(m);
+        if (sensors_read) {
+            static TempRecord record;
+            u32 hz[OvrModule_Count] = {0};
+            for (int m = 0; m < OvrModule_Count; m++)
+                if (g_clocks[m].open) clkrstGetClockRate(&g_clocks[m].session, &hz[m]);
+            recordTemps(&record, g_sd_open ? &g_sd : NULL, armTicksToNs(armGetSystemTick()) / 1000000000,
+                        g_soc_dc, g_pcb_dc, hz, g_mode_known ? g_mode_names[g_docked] : "unknown", g_program_id);
+        }
         mutexUnlock(&g_lock);
     }
 
