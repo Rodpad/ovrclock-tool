@@ -54,6 +54,7 @@ void __appExit(void) {}
 #define CONFIG_TMP_PATH "/ovrclock/config.ini.tmp"
 #define LOG_PATH "/ovrclock/ovrclock.log"
 #define RECENT_PATH "/ovrclock/recent.txt"
+#define HOMEBREW_NOTE_PATH "/kaihen/homebrew-launch.txt"  // written by a kaiHEN that has it
 #define RECENT_TMP_PATH "/ovrclock/recent.txt.tmp"
 #define MAX_RECENT 24
 #define LOG_MAX_SIZE (64 * 1024)
@@ -109,6 +110,9 @@ static size_t g_profile_count;
 static u64 g_homebrew[MAX_HOMEBREW];
 static u64 g_program_id;                  // running game, 0 if none
 static u64 g_last_pid;
+static bool g_note_known;     // kaiHEN writes homebrew-launch.txt
+static u64 g_note_pid;        // the process it names: homebrew, started by an R launch
+static u32 g_note_reads;      // reads left for the running title
 static u64 g_recent[MAX_RECENT];          // most recent first, 0-terminated
 
 static s16 g_soc_dc = OVRCLOCK_TEMP_UNKNOWN, g_pcb_dc = OVRCLOCK_TEMP_UNKNOWN;
@@ -198,6 +202,9 @@ static void removeProfile(u64 program_id) {
     if (!p) return;
     *p = g_profiles[--g_profile_count];
 }
+
+// Whether homebrew runs now, in the place of g_program_id.
+static bool runningHomebrew(void);
 
 static bool isHomebrew(u64 program_id) {
     for (int i = 0; i < MAX_HOMEBREW; i++)
@@ -421,6 +428,33 @@ static void loadRecent(void) {
     }
 }
 
+// kaiHEN writes the note once Loader has made the process, which may be a moment after the plugin
+// sees it, so it is read again for a while after each start.
+static void readHomebrewNote(void) {
+    if (!g_sd_open || !g_note_reads) return;
+    g_note_reads--;
+    FsFile file;
+    if (R_FAILED(fsFsOpenFile(&g_sd, HOMEBREW_NOTE_PATH, FsOpenMode_Read, &file))) return;
+    char buf[48];
+    u64 read = 0;
+    fsFileRead(&file, 0, buf, sizeof(buf) - 1, FsReadOption_None, &read);
+    fsFileClose(&file);
+    buf[read] = 0;
+    char* space = strchr(buf, ' ');
+    if (space) *space = 0;
+    u64 pid;
+    if (!parseHex64(trim(buf), &pid)) return;
+    const bool was = runningHomebrew();
+    g_note_known = true;
+    g_note_pid = pid;
+    if (runningHomebrew() && !was) appendLog("homebrew runs in %016lX (kaiHEN)\n", g_program_id);
+}
+
+static bool runningHomebrew(void) {
+    if (!g_program_id) return false;
+    return g_note_known ? g_note_pid == g_last_pid : isHomebrew(g_program_id);
+}
+
 static void noteRecent(u64 program_id) {
     if (!program_id || g_recent[0] == program_id) return;
     size_t i = 0;
@@ -531,8 +565,10 @@ static u32 wantedHz(int m) {
     if (g_global) {
         p = findProfile(OVRCLOCK_GLOBAL_PROFILE);
     } else if (g_program_id) {
-        p = findProfile(g_program_id);
-        if (!p && isHomebrew(g_program_id)) p = findProfile(OVRCLOCK_DEFAULT_PROFILE);
+        // Homebrew has the Homebrew/other clocks, not those of the game it runs in. Without
+        // kaiHEN's note, the game's own are used if it has some.
+        p = g_note_known && runningHomebrew() ? NULL : findProfile(g_program_id);
+        if (!p && runningHomebrew()) p = findProfile(OVRCLOCK_DEFAULT_PROFILE);
     }
     return p ? clampHz(&g_clocks[m], p->hz[currentMode()][m]) : 0;
 }
@@ -588,18 +624,23 @@ static void updateClock(int m) {
 static void updateGame(void) {
     u64 pid = 0;
     if (R_FAILED(pmdmntGetApplicationProcessId(&pid))) pid = 0;
-    if (pid == g_last_pid) return;
+    if (pid == g_last_pid) {
+        readHomebrewNote();
+        return;
+    }
     g_last_pid = pid;
-
     u64 program_id = 0;
     if (pid && R_FAILED(pmdmntGetProgramId(&program_id, pid))) program_id = 0;
-    if (program_id == g_program_id) return;
+    const u64 before = g_program_id;
+    g_program_id = program_id;
+    g_note_reads = 20;  // 10 s
+    readHomebrewNote();
+    if (program_id == before) return;
     if (program_id)
         appendLog("game %016lX started (pid %lu)%s\n", program_id, pid,
                   findProfile(program_id) ? ", has a profile" : "");
     else
-        appendLog("game %016lX stopped\n", g_program_id);
-    g_program_id = program_id;
+        appendLog("game %016lX stopped\n", before);
     noteRecent(program_id);
 }
 
@@ -780,6 +821,8 @@ static Result handleCommand(u32 cmd, const void* in, size_t in_size, void* out,
         if (g_mode_known) s.flags |= OvrStatusFlag_ModeKnown;
         if (g_docked) s.flags |= OvrStatusFlag_Docked;
         if (g_voltage_known) s.flags |= OvrStatusFlag_VoltageKnown;
+        if (g_note_known) s.flags |= OvrStatusFlag_HomebrewKnown;
+        if (runningHomebrew()) s.flags |= OvrStatusFlag_HomebrewRunning;
         for (int m = 0; m < OvrModule_Count; m++) {
             Clock* c = &g_clocks[m];
             if (!c->open) continue;

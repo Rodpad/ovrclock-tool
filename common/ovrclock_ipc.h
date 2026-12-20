@@ -65,6 +65,10 @@ enum {
     OvrStatusFlag_ModeKnown = BIT(2),
     OvrStatusFlag_Global = BIT(3),      // the global profile is on
     OvrStatusFlag_VoltageKnown = BIT(4),  // cpu_voltage_uv holds a real reading
+    // kaiHEN says which launches are homebrew (homebrew-launch.txt), so a game that homebrew
+    // opens through is a game like any other.
+    OvrStatusFlag_HomebrewKnown = BIT(5),
+    OvrStatusFlag_HomebrewRunning = BIT(6),  // the running title is homebrew (HomebrewKnown)
 };
 
 typedef struct {

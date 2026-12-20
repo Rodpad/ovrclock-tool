@@ -105,6 +105,7 @@ static void listGames(void) {
 // Homebrew runs in the place of a game, and to the plugin it is that game. This app is homebrew,
 // so when the title that runs is this process, the plugin learns which one that is.
 static void findHomebrew(void) {
+    if (g_status.flags & OvrStatusFlag_HomebrewKnown) return;  // kaiHEN tells the plugin itself
     u64 own = 0;
     if (g_status.program_id && R_SUCCEEDED(svcGetInfo(&own, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0)) &&
         own == g_status.program_id)

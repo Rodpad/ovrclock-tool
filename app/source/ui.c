@@ -581,7 +581,9 @@ static void drawList(void) {
         if (i == g_sel) drawRect(0, y, LIST_W, ROW_H, 0, light ? TEXT : ROW);
         drawIcon(g, 48, y + 10, 47, light, grey && !light);
         const uint32_t name = light ? INK : grey ? OFF : TEXT, sub = light ? INK_DIM : grey ? OFF : DIM;
-        drawTextFit(112, i == 1 ? y + 41 : y + 30, 20, FontRegular, name, g->name, LIST_W - 112 - 20);
+        const bool hb_running = i == 1 && (g_status.flags & OvrStatusFlag_HomebrewRunning);
+        if (hb_running) drawText(112, y + 52, 15, FontBold, light ? INK : grey ? OFF : TEXT, "Running");
+        drawTextFit(112, i == 1 && !hb_running ? y + 41 : y + 30, 20, FontRegular, name, g->name, LIST_W - 112 - 20);
         if (!i)
             drawText(112, y + 52, 15, globalOn() ? FontBold : FontRegular, globalOn() && !light ? TEXT : sub,
                      globalOn() ? "On" : "Off");
@@ -589,7 +591,7 @@ static void drawList(void) {
         const bool own = g->profile.found && !allDefault(&g->profile);
         const char* note = own ? "Own clocks" : shared(g) ? "Homebrew/other clocks" : "Game's default clocks";
         float w = drawText(112, y + 52, 15, FontRegular, own && !light && !grey ? TEXT : sub, note);
-        if (g->id == g_status.program_id)
+        if (g->id == g_status.program_id && !(g_status.flags & OvrStatusFlag_HomebrewRunning))
             drawText(112 + w + 16, y + 52, 15, FontBold, light ? INK : grey ? OFF : TEXT, "Running");
     }
     drawUnclip();
