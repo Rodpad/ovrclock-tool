@@ -5,16 +5,24 @@ ifeq ($(strip $(DEVKITPRO)),)
 $(error "Please set DEVKITPRO in your environment")
 endif
 
+# KAIHEN: a built kaiHEN source tree whose libkaihen to use in place of the
+# devkit's. From 94ad64a on, it lets HEN stop the plugin cleanly.
+KAIHEN ?=
+ifneq ($(strip $(KAIHEN)),)
+KAIHEN_CFLAGS := -I$(KAIHEN)/libkaihen/include
+KAIHEN_LIBS := -L$(KAIHEN)/libkaihen/build
+endif
+
 TARGET := ovrclock
 BUILD := build
 PREFIX := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-
 include $(DEVKITPRO)/libounce/switch2_cpu.mk
 ARCH := $(SWITCH2_CPU) -mtp=soft -fPIE
 CFLAGS := $(ARCH) -std=gnu11 -O2 -Wall -Wextra -ffunction-sections -fdata-sections \
-    -D__SWITCH__ -D__SWITCH2__ -I../common \
+    -D__SWITCH__ -D__SWITCH2__ -I../common $(KAIHEN_CFLAGS) \
     -I$(DEVKITPRO)/portlibs/switch2/include -I$(DEVKITPRO)/libounce/include
 LDFLAGS := $(ARCH) -specs=$(DEVKITPRO)/libounce/switch.specs -Wl,--gc-sections
-LIBS := -L$(DEVKITPRO)/portlibs/switch2/lib -L$(DEVKITPRO)/libounce/lib \
+LIBS := $(KAIHEN_LIBS) -L$(DEVKITPRO)/portlibs/switch2/lib -L$(DEVKITPRO)/libounce/lib \
     -lkaihen_plugin -lounce_core
 
 all: $(TARGET).nso

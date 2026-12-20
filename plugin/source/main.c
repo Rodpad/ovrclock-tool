@@ -12,7 +12,9 @@
 // it again whenever the system changes it (a dock change, sleep, the game's
 // own performance setting). The rate the system last chose is remembered and
 // put back when no profile applies, when no game runs, and when the plugin
-// stops.
+// stops. At launch that is the console's default rate (g_default_hz), never the
+// rate the clock happens to be at: that can be an overclock that an earlier run
+// of the plugin was holding when it was ended.
 //
 // While a title runs, temps.h keeps a record of the temperatures and clocks in
 // sdmc:/ovrclock/temps.csv.
@@ -86,6 +88,12 @@ static Clock g_clocks[OvrModule_Count] = {
     [OvrModule_Cpu] = {.name = "cpu", .id = PcvModuleId_CpuBus},
     [OvrModule_Gpu] = {.name = "gpu", .id = PcvModuleId_GPU},
     [OvrModule_Mem] = {.name = "mem", .id = PcvModuleId_EMC},
+};
+
+// The console's own rates with nothing overclocked.
+static const u32 g_default_hz[OvrMode_Count][OvrModule_Count] = {
+    [OvrMode_Handheld] = {1100800000, 561000000, 2133000000u},
+    [OvrMode_Docked] = {998400000, 1007250000, 3200000000u},
 };
 
 static Mutex g_lock;
@@ -459,6 +467,31 @@ static OvrMode currentMode(void) {
     return g_mode_known && g_docked ? OvrMode_Docked : OvrMode_Handheld;
 }
 
+// At launch, before any clock is held: every clock starts from its default.
+static void startFromDefaults(void) {
+    for (int m = 0; m < OvrModule_Count; m++) {
+        Clock* c = &g_clocks[m];
+        if (!c->open) continue;
+        const u32 def = g_default_hz[currentMode()][m];
+        u32 now = 0;
+        if (R_FAILED(clkrstGetClockRate(&c->session, &now)) || now != def) {
+            Result rc = clkrstSetClockRate(&c->session, def);
+            appendLog("%s: was at %u Hz at launch; default %u Hz put back (0x%08X)\n", c->name, now, def, rc);
+        }
+        c->system_hz = def;
+    }
+}
+
+// Docked or undocked while a clock is held: its default is the new mode's. A
+// rate that a game chose itself is left as it is.
+static void modeChanged(OvrMode from, OvrMode to) {
+    if (from == to) return;
+    for (int m = 0; m < OvrModule_Count; m++) {
+        Clock* c = &g_clocks[m];
+        if (c->overriding && c->system_hz == g_default_hz[from][m]) c->system_hz = g_default_hz[to][m];
+    }
+}
+
 static u32 wantedHz(int m) {
     if (!g_enabled) return 0;
     const Profile* p = NULL;
@@ -682,8 +715,10 @@ static void updateSensors(void) {
         bool known = readDocked(&docked);
         if (known != g_mode_known || docked != g_docked)
             appendLog("mode: %s\n", known ? g_mode_names[docked] : "unknown (using handheld)");
+        const OvrMode before = currentMode();
         g_mode_known = known;
         g_docked = known && docked;
+        modeChanged(before, currentMode());
     }
 }
 
@@ -833,6 +868,7 @@ int main(void) {
     if (R_FAILED(ts_rc)) appendLog("ts FAILED 0x%08X: no temperatures\n", ts_rc);
     if (R_SUCCEEDED(clk_rc)) openClocks();
     updateSensors();
+    startFromDefaults();
 
     PluginService service = {};
     Handle exit_event = INVALID_HANDLE;

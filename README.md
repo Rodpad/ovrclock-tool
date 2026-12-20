@@ -20,7 +20,7 @@ board temperature, the clocks, handheld or docked, and the title's ID.
 ### Build
 
 ```sh
-make -C plugin
+make -C plugin KAIHEN=/path/to/kaihen   # a built kaiHEN tree, so reloads stop the plugin cleanly
 make -C app
 ```
 
