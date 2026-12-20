@@ -78,11 +78,11 @@ static void addGame(u64 id) {
     readProfile(g);
 }
 
-// Default, then the plugin's games (recently played, then profiled), then the
+// Everything else, then the plugin's games (recently played, then profiled), then the
 // rest of the installed games.
 static void listGames(void) {
     addGame(OVRCLOCK_DEFAULT_PROFILE);
-    strcpy(g_games[0].name, "Default");
+    strcpy(g_games[0].name, "Everything else");
     for (u32 i = 0; i < MAX_GAMES; i++) {
         u64 id = 0;
         if (R_FAILED(serviceDispatchInOut(&g_plugin, OvrCmd_GetGame, i, id))) break;
@@ -143,7 +143,7 @@ int main(void) {
     Result rc = openPlugin();
     bool connected = R_SUCCEEDED(rc);
 
-    int named = 1;  // games whose name and icon have been read; [0] is the default entry
+    int named = 1;  // games whose name and icon have been read; [0] is Everything else
     bool redraw = true;
     u64 last_refresh = armGetSystemTick();
     while (appletMainLoop()) {

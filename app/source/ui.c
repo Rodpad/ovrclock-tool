@@ -113,18 +113,22 @@ static void showSelected(void) {
     if (g_scroll_to > scrollMax()) g_scroll_to = scrollMax();
 }
 
-// What applies to a game now: its own profile, else the default one.
-static const OvrProfile* effective(const Game* g) {
-    return g->profile.found ? &g->profile : &g_games[0].profile;
-}
-
+// A game that isn't set starts at default clocks. g_games[0] is "Everything else".
 static void startEditing(void) {
-    g_edit = *effective(&g_games[g_sel]);
+    g_edit = g_games[g_sel].profile;
     g_edit.program_id = g_games[g_sel].id;
     g_edit.found = 1;
     g_changed = false;
+    g_message_frames = 0;
     g_editing = true;
     g_row = (g_status.flags & OvrStatusFlag_Docked) ? OvrModule_Count : 0;
+}
+
+// Every clock back to default, shown in the editor so that it can still be cancelled.
+static void editDefaults(void) {
+    startEditing();
+    memset(g_edit.hz, 0, sizeof(g_edit.hz));
+    g_changed = true;
 }
 
 static void setRate(int row, int step) {
@@ -150,11 +154,10 @@ static void cancel(void) {
 }
 
 static void removeProfile(void) {
-    if (!g_games[g_sel].profile.found) return;
+    if (!g_sel || !g_games[g_sel].profile.found) return;
     Result rc = beClearProfile(g_games[g_sel].id);
     if (R_SUCCEEDED(rc)) g_editing = false;
-    report(rc, g_sel ? "Removed. This game uses the default clocks again."
-                     : "Removed. Anything not set in this app runs at system clocks.");
+    report(rc, "This game now uses the Everything else clocks.");
     beRefresh();
 }
 
@@ -166,7 +169,7 @@ static void copyMode(void) {
 
 static void toggleEnabled(void) {
     const bool on = !(g_status.flags & OvrStatusFlag_Enabled);
-    report(beSetEnabled(on), on ? "Overclocking is on." : "Overclocking is off. The system sets every clock.");
+    report(beSetEnabled(on), on ? "Overclocking is on." : "Overclocking is off. Everything runs at default clocks.");
     beRefresh();
 }
 
@@ -258,7 +261,8 @@ bool uiUpdate(const UiInput* in) {
         if (keys & HidNpadButton_AnyUp) g_sel = (g_sel + g_game_count - 1) % g_game_count;
         else if (keys & HidNpadButton_AnyDown) g_sel = (g_sel + 1) % g_game_count;
         if (keys & (HidNpadButton_AnyUp | HidNpadButton_AnyDown)) showSelected();
-        if (keys & (HidNpadButton_A | HidNpadButton_AnyRight)) startEditing();
+        if (keys & HidNpadButton_X) editDefaults();
+        else if (keys & (HidNpadButton_A | HidNpadButton_AnyRight)) startEditing();
     }
 
     if (g_scroll != g_scroll_to) {
@@ -303,7 +307,7 @@ static void drawReadings(void) {
         const bool known = g_status.current_hz[m] != 0;
         if (known) snprintf(text, sizeof(text), "%u", (unsigned)((g_status.current_hz[m] + 500000) / 1000000));
         reading(xs[m], g_clock_names[m], known ? text : "--", known ? "MHz" : "", known ? TEXT : DIM,
-                g_status.target_hz[m] ? "Profile" : "System");
+                g_status.target_hz[m] ? "Profile" : "Default");
     }
     const bool hot = g_status.soc_temp_dc != OVRCLOCK_TEMP_UNKNOWN && g_status.soc_temp_dc >= HOT_DC;
     const char* note = NULL;
@@ -352,8 +356,8 @@ static void drawList(void) {
         if (i == g_sel) drawRect(0, y, LIST_W, ROW_H, 0, light ? TEXT : ROW);
         drawIcon(g, 48, y + 10, 47, light);
         drawTextFit(112, y + 30, 20, FontRegular, light ? INK : TEXT, g->name, LIST_W - 112 - 20);
-        const char* note = i == 0 ? "All games and software not set here"
-                           : !g->profile.found ? "Default" : allSystem(&g->profile) ? "System clocks" : "Own clocks";
+        const char* note = !g->profile.found && i ? "Not set" : allSystem(&g->profile) ? "Default clocks" : "Own clocks";
+        if (i == 0) note = "All games and software not set here";
         float w = drawText(112, y + 52, 15, FontRegular, light ? INK_DIM : g->profile.found && i ? TEXT : DIM, note);
         if (g->id && g->id == g_status.program_id)
             drawText(112 + w + 16, y + 52, 15, FontBold, light ? INK : TEXT, "Running");
@@ -383,21 +387,29 @@ static void drawTrack(int row, u32 hz) {
     drawRect(TRACK_X + gap * step - 5, y - 11, 10, 22, 2, color);
 
     if (hz) snprintf(value, sizeof(value), "%s MHz", mhz(hz, text));
-    drawTextRight(PANEL_R, y + 7, 20, focus ? FontBold : FontRegular, hz || focus ? TEXT : DIM, hz ? value : "System");
+    drawTextRight(PANEL_R, y + 7, 20, focus ? FontBold : FontRegular, hz || focus ? TEXT : DIM, hz ? value : "Default");
 }
 
 static void drawPanel(void) {
     const Game* g = &g_games[g_sel];
-    const OvrProfile* p = g_editing ? &g_edit : effective(g);
+    const OvrProfile* p = g_editing ? &g_edit : &g->profile;
+    const bool unset = g_sel && !g_editing && !g->profile.found;
     drawTextFit(PANEL_X, 174, 28, FontBold, TEXT, g->name, PANEL_R - PANEL_X);
     const char* note;
-    if (g_editing) note = g_changed ? "Not saved yet" : "Left and Right change a clock";
+    if (g_editing) note = g_changed ? "Not saved yet. Press A to save." : "Left and Right change a clock";
     else if (g_sel == 0) note = "All games and software not otherwise set in this app";
-    else note = g->profile.found ? "Has its own clocks" : "Uses the default clocks";
+    else note = unset ? "Not set, so it uses Everything else" : allSystem(p) ? "Always runs at default clocks" : "Has its own clocks";
     drawText(PANEL_X, 201, 17, FontRegular, DIM, note);
+    if (g_message_frames) drawText(PANEL_X, 617, 18, FontBold, TEXT, g_message);
+    if (unset) {
+        drawText(PANEL_X, 264, 20, FontRegular, TEXT, "Press A to give it its own clocks.");
+        drawText(PANEL_X, 296, 20, FontRegular, TEXT, "Press X to always run it at default clocks.");
+        return;
+    }
     for (int mode = 0; mode < OvrMode_Count; mode++)
         drawText(PANEL_X, rowY(mode * OvrModule_Count) - 32, 17, FontBold, TEXT, g_mode_names[mode]);
     for (int row = 0; row < EDIT_ROWS; row++) drawTrack(row, p->hz[row / OvrModule_Count][row % OvrModule_Count]);
+    if (g_message_frames) return;
     drawText(PANEL_X, 606, 16, FontRegular, DIM, "Higher clocks make the console hotter and drain the battery faster.");
     drawText(PANEL_X, 628, 16, FontRegular, DIM, "Nothing lowers them for you if it overheats.");
 }
@@ -412,21 +424,20 @@ static float hint(float x, const char* button, const char* text) {
 
 static void drawFooter(void) {
     drawRect(0, FOOT_Y, LAYOUT_W, 1, 0, LINE);
-    const char* toggle = (g_status.flags & OvrStatusFlag_Enabled) ? "Turn off" : "Turn on";
+    const char* toggle = (g_status.flags & OvrStatusFlag_Enabled) ? "Overclocking off" : "Overclocking on";
     float x = 48;
     if (g_editing) {
         x = hint(x, "A", "Save");
         x = hint(x, "B", "Cancel");
         x = hint(x, "X", g_row < OvrModule_Count ? "Copy to docked" : "Copy to handheld");
-        if (g_games[g_sel].profile.found) x = hint(x, "\u2212", "Remove");
+        if (g_sel && g_games[g_sel].profile.found) x = hint(x, "\u2212", "Use Everything else");
         x = hint(x, "Y", toggle);
     } else {
         x = hint(x, "A", "Change clocks");
+        x = hint(x, "X", "Default clocks");
         x = hint(x, "Y", toggle);
         x = hint(x, "+", "Exit");
     }
-    if (g_message_frames)
-        drawTextRight(PANEL_R, FOOT_Y + 36, 17, FontRegular, TEXT, g_message);
 }
 
 void uiDraw(void) {

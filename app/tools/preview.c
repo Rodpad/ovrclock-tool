@@ -39,7 +39,7 @@ int main(int argc, char** argv) {
     assert(argc == 2);
     assert(drawLoadFont(FontRegular, "romfs/regular.ttf") && drawLoadFont(FontBold, "romfs/bold.ttf"));
     drawTarget(g_canvas, 1920, 1080, 1920);
-    static const char* names[] = {"Default", "Sample Racing World", "Sample Adventure: A Title Too Long For The List",
+    static const char* names[] = {"Everything else", "Sample Racing World", "Sample Adventure: A Title Too Long For The List",
                                   "Pok\u00e9-style Accents", "Puzzle Sample", "0100ABCDEF012000", "Sample Seven",
                                   "Sample Eight", "Sample Nine", "Sample Ten", "Sample Eleven", "Sample Twelve"};
     static const uint32_t tints[] = {0, 0xff5a4fb8, 0xff3c8a5a, 0xff4a9fd0, 0xff8a5a3c, 0, 0xff6a6a9a, 0xff9a8a4a};
@@ -60,9 +60,11 @@ int main(int argc, char** argv) {
                            .target_hz = {0, 0, 0}, .soc_temp_dc = 524, .pcb_temp_dc = 431, .cpu_voltage_uv = 640000};
     g_games[2].profile = (OvrProfile){.program_id = 2, .found = 1, .hz = {{1305600000, 816000000, 0}, {1702400000, 1389000000, 3750000000u}}};
     uiInit();
+    g_games[0].profile = (OvrProfile){.found = 1, .hz = {{0, 0, 0}, {1702400000, 1389000000, 3750000000u}}};
     uiDraw(); shot(argv[1], "1-list");
 
     press(HidNpadButton_AnyDown);
+    uiDraw(); shot(argv[1], "1b-not-set");
     press(HidNpadButton_A);                     // docked: starts on docked CPU
     press(HidNpadButton_AnyRight); press(HidNpadButton_AnyRight);
     press(HidNpadButton_AnyDown); press(HidNpadButton_AnyRight);
@@ -90,6 +92,14 @@ int main(int argc, char** argv) {
     touchAt(1060, 270);                         // far right of handheld CPU: the top rate
     press(HidNpadButton_A);
     assert(g_games[2].profile.hz[0][0] == 1702400000 && g_saves == 3);
+    press(HidNpadButton_X);                     // default clocks: cancelled, then saved
+    press(HidNpadButton_B);
+    assert(g_games[2].profile.hz[0][0] == 1702400000);
+    press(HidNpadButton_X);
+    uiDraw(); shot(argv[1], "3b-default-clocks");
+    press(HidNpadButton_A);
+    assert(g_saves == 4 && g_games[2].profile.found && g_games[2].profile.hz[0][0] == 0);
+    uiDraw(); shot(argv[1], "3c-saved");
     touchAt(200, 130);
     press(HidNpadButton_AnyUp);                 // wraps to the last game
     uiDraw(); shot(argv[1], "4-end-of-list");
